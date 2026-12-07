@@ -1,0 +1,144 @@
+{
+  "bgl": {
+    "dataset": "bgl",
+    "display_name": "BGL",
+    "summary": "BGL: 30,000 logs over 77 five-minute windows; 2,424 errors in 12 windows. P2 flagged 12 anomalies (max severity 99.0/100, first at 2005-06-03 16:15:00). Peak error rate 100.00% at 2005-06-04 00:20:00 vs baseline 0.00%. Risk is MEDIUM (39.18% failure probability; no imminent failure projected (error trend stable or recovering)).",
+    "why_happening": "RCA points to RAS.APP as the origin. Earliest correlated event: [2005-06-03 16:17:40.190183] (FATAL) RAS.APP: ciod: Error loading /p/gb2/stella/RAPTOR/65641/raptor: invalid or missing program image, No such file or directory. Failure order: RAS.APP -> RAS.KERNEL. Trend: Error rate trend is decelerating from earlier peaks (rate slope -0.06275/bucket, count slope -4.04/bucket).",
+    "recommended_actions": [
+      {
+        "action": "Verify the job executables exist and are readable on the shared filesystem (e.g. /p/gb2, /home) and resubmit the failing jobs with corrected binary paths.",
+        "priority": "HIGH",
+        "confidence": 90,
+        "expected_recovery": "Immediate once jobs are resubmitted with valid images"
+      },
+      {
+        "action": "Check compute-node <-> I/O-node control-stream connectivity for ciod (socket/network health on the reporting I/O nodes) and restart ciod on nodes with broken streams.",
+        "priority": "HIGH",
+        "confidence": 85,
+        "expected_recovery": "15-30 min after ciod restart and socket recovery"
+      },
+      {
+        "action": "Run hardware diagnostics on nodes raising kernel TLB/parity interrupts and drain repeat offenders from the scheduler.",
+        "priority": "HIGH",
+        "confidence": 70,
+        "expected_recovery": "1-4 h (node drain and hardware swap)"
+      },
+      {
+        "action": "Add a rolling error-rate alert on RAS.APP and watch the next 12 five-minute windows for recurrence (current failure probability 39.18%).",
+        "priority": "MEDIUM",
+        "confidence": 80,
+        "expected_recovery": "Continuous monitoring; confirms recovery within ~1 h"
+      },
+      {
+        "action": "Confirm user working directories / parallel-filesystem mounts are present on I/O nodes before job launch.",
+        "priority": "MEDIUM",
+        "confidence": 75,
+        "expected_recovery": "~10 min after remount or path fix"
+      }
+    ],
+    "confidence": 0.85,
+    "recommended_actions_text": [
+      "Verify the job executables exist and are readable on the shared filesystem (e.g. /p/gb2, /home) and resubmit the failing jobs with corrected binary paths.",
+      "Check compute-node <-> I/O-node control-stream connectivity for ciod (socket/network health on the reporting I/O nodes) and restart ciod on nodes with broken streams.",
+      "Run hardware diagnostics on nodes raising kernel TLB/parity interrupts and drain repeat offenders from the scheduler.",
+      "Add a rolling error-rate alert on RAS.APP and watch the next 12 five-minute windows for recurrence (current failure probability 39.18%).",
+      "Confirm user working directories / parallel-filesystem mounts are present on I/O nodes before job launch."
+    ],
+    "risk": {
+      "risk_level": "MEDIUM",
+      "failure_probability": 0.3918,
+      "failure_probability_pct": 39.18,
+      "time_to_failure_minutes": null
+    },
+    "root_cause_services": [
+      "RAS.APP"
+    ],
+    "anomaly_count": 12,
+    "evidence_citations": [
+      "log_004988 | 2005-06-03 16:17:40.190183 | RAS.APP | FATAL | ciod: Error loading /p/gb2/stella/RAPTOR/65641/raptor: invalid or missing program image, No such file or directory",
+      "log_017742 | 2005-06-05 00:08:13.410695 | RAS.KERNEL | FATAL | data TLB error interrupt",
+      "log_014736 | 2005-06-04 00:24:31.560279 | RAS.APP | FATAL | ciod: LOGIN chdir(/p/gb2/draeger/benchmark/dat32k_060205) failed: No such file or directory",
+      "log_014738 | 2005-06-04 00:24:32.398284 | RAS.APP | FATAL | ciod: failed to read message prefix on control stream (CioStream socket to 172.16.96.116:33399",
+      "log_014739 | 2005-06-04 00:24:32.432192 | RAS.APP | FATAL | ciod: failed to read message prefix on control stream (CioStream socket to 172.16.96.116:33569",
+      "log_015250 | 2005-06-04 00:25:14.656506 | RAS.APP | FATAL | ciod: failed to read message prefix on control stream (CioStream socket to 172.16.96.116:33930"
+    ],
+    "generated_by": "rule_based",
+    "generated_at": "2026-12-07T10:04:18+00:00",
+    "sources": {
+      "metrics": "metrics_5min.csv",
+      "anomalies": "anomalies.json",
+      "predictions": "predictions.json",
+      "rca_graph": "rca_graph.json"
+    },
+    "agent_trace": [
+      "log_analyst_agent",
+      "anomaly_prediction_agent",
+      "rca_correlator_agent",
+      "advisor_agent"
+    ]
+  },
+  "openstack": {
+    "dataset": "openstack",
+    "display_name": "OpenStack",
+    "summary": "OpenStack: 30,432 logs over 49 five-minute windows; 46 errors in 2 windows. P2 flagged 2 anomalies (max severity 55.9/100, first at 2017-05-16 03:15:00). Peak error rate 3.32% at 2017-05-16 03:15:00 vs baseline 0.00%. Risk is LOW (5.80% failure probability; no imminent failure projected (error trend stable or recovering)).",
+    "why_happening": "RCA points to nova.compute.claims as the origin. Earliest correlated event: [2017-05-14 21:07:37.102] (INFO) nova.compute.claims: [instance: 544fd51c-4edc-4780-baae-ba1d80a0acfc] Attempting claim: memory 2048 MB, disk 20 GB, vcpus 1 CPU. Errors propagate along: nova.compute.claims -> nova.compute.manager (avg lag 27s); nova.compute.claims -> nova.osapi_compute.wsgi.server (avg lag 46s); nova.compute.claims -> nova.virt.libvirt.driver (avg lag 39s). Failure order: nova.compute.claims -> nova.osapi_compute.wsgi.server -> nova.virt.libvirt.driver -> nova.compute.manager -> nova.api.openstack.compute.server_external_events. Trend: openstack error trajectory is flat/stable.",
+    "recommended_actions": [
+      {
+        "action": "Fix the failing nova image-cache periodic task: inspect the traceback on the compute host and check permissions/disk on /var/lib/nova/instances.",
+        "priority": "HIGH",
+        "confidence": 80,
+        "expected_recovery": "Next periodic-task cycle (~40 min)"
+      },
+      {
+        "action": "Review compute-host resource claims (RAM/disk/vCPU) on the root-cause host; rebalance or scale out before scheduling new instances.",
+        "priority": "MEDIUM",
+        "confidence": 65,
+        "expected_recovery": "Immediate for new spawns after capacity is freed"
+      },
+      {
+        "action": "Add a rolling error-rate alert on nova.compute.claims and watch the next 12 five-minute windows for recurrence (current failure probability 5.80%).",
+        "priority": "LOW",
+        "confidence": 80,
+        "expected_recovery": "Continuous monitoring; confirms recovery within ~1 h"
+      }
+    ],
+    "confidence": 0.9,
+    "recommended_actions_text": [
+      "Fix the failing nova image-cache periodic task: inspect the traceback on the compute host and check permissions/disk on /var/lib/nova/instances.",
+      "Review compute-host resource claims (RAM/disk/vCPU) on the root-cause host; rebalance or scale out before scheduling new instances.",
+      "Add a rolling error-rate alert on nova.compute.claims and watch the next 12 five-minute windows for recurrence (current failure probability 5.80%)."
+    ],
+    "risk": {
+      "risk_level": "LOW",
+      "failure_probability": 0.058,
+      "failure_probability_pct": 5.8,
+      "time_to_failure_minutes": null
+    },
+    "root_cause_services": [
+      "nova.compute.claims"
+    ],
+    "anomaly_count": 2,
+    "evidence_citations": [
+      "log_041901 | 2017-05-14 21:07:37.102 | nova.compute.claims | INFO | [instance: 544fd51c-4edc-4780-baae-ba1d80a0acfc] Attempting claim: memory 2048 MB, disk 20 GB, vcpus 1 CPU",
+      "log_041902 | 2017-05-14 21:07:37.103 | nova.compute.claims | INFO | [instance: 544fd51c-4edc-4780-baae-ba1d80a0acfc] Total memory: 64172 MB, used: 512.00 MB",
+      "log_041903 | 2017-05-14 21:07:37.103 | nova.compute.claims | INFO | [instance: 544fd51c-4edc-4780-baae-ba1d80a0acfc] memory limit: 96258.00 MB, free: 95746.00 MB",
+      "log_041910 | 2017-05-14 21:07:37.372 | nova.osapi_compute.wsgi.server | INFO | 10.11.10.1 \"GET /v2/54fadb412c4e40cdbaed9335e4c35a9e/servers/544fd51c-4edc-4780-baae-ba1d80a0acfc HTTP/1.1\" status: 200 len: 1708 time: 0.2008200",
+      "log_041911 | 2017-05-14 21:07:37.924 | nova.virt.libvirt.driver | INFO | [instance: 544fd51c-4edc-4780-baae-ba1d80a0acfc] Creating image",
+      "log_051613 | 2017-05-16 03:19:45.356 | oslo_service.periodic_task | ERROR | Error during ComputeManager._run_image_cache_manager_pass"
+    ],
+    "generated_by": "rule_based",
+    "generated_at": "2026-12-07T10:04:18+00:00",
+    "sources": {
+      "metrics": "metrics_5min.csv",
+      "anomalies": "anomalies.json",
+      "predictions": "predictions.json",
+      "rca_graph": "rca_graph.json"
+    },
+    "agent_trace": [
+      "log_analyst_agent",
+      "anomaly_prediction_agent",
+      "rca_correlator_agent",
+      "advisor_agent"
+    ]
+  }
+}
