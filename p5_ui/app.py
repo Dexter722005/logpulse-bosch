@@ -50,31 +50,69 @@ st.session_state.setdefault("uploader_nonce", 0)
 
 with st.sidebar:
     st.markdown("### Custom Log Pipeline")
-    st.caption("Upload any `.log`, `.txt`, or `.csv` file to run P1 → P4 live in memory.")
-    uploaded_file = st.file_uploader(
-        "Upload Custom Log File (.log / .csv)",
-        type=["log", "txt", "csv"],
-        key=f"custom_log_uploader_{st.session_state['uploader_nonce']}",
+    st.caption("Upload a file or paste raw logs to run schema normalization & P1 → P4 live.")
+    input_mode = st.radio(
+        "Input Mode",
+        ["Upload File", "Paste Raw Logs"],
+        horizontal=True,
+        key="custom_input_mode",
+        label_visibility="collapsed",
     )
-    if uploaded_file is not None:
-        sig = (uploaded_file.name, uploaded_file.size, st.session_state["uploader_nonce"])
-        if st.session_state.get("_last_upload_sig") != sig:
-            try:
-                with st.spinner(f"Parsing & analyzing {uploaded_file.name}…"):
-                    bundle = core.run_custom_upload_pipeline(uploaded_file.getvalue(), uploaded_file.name)
-                if bundle["logs"].empty:
-                    st.error(f"Could not extract any log rows from `{uploaded_file.name}`.")
-                else:
-                    st.session_state["_last_upload_sig"] = sig
-                    st.session_state["dataset"] = "Custom Upload"
-                    st.session_state["ds_w"] = "Custom Upload"
-                    st.session_state["_pipeline_msg"] = (
-                        f"Processed {uploaded_file.name}: {len(bundle['logs']):,} rows across "
-                        f"{len(bundle['metrics'])} windows."
-                    )
-                    st.rerun()
-            except Exception as exc:
-                st.error(f"Failed to process `{uploaded_file.name}`: {exc}")
+
+    if input_mode == "Upload File":
+        uploaded_file = st.file_uploader(
+            "Upload Custom Log File (.log / .csv)",
+            type=["log", "txt", "csv"],
+            key=f"custom_log_uploader_{st.session_state['uploader_nonce']}",
+        )
+        if uploaded_file is not None:
+            sig = (uploaded_file.name, uploaded_file.size, st.session_state["uploader_nonce"])
+            if st.session_state.get("_last_upload_sig") != sig:
+                try:
+                    with st.spinner(f"Parsing & normalizing {uploaded_file.name}…"):
+                        bundle = core.run_custom_upload_pipeline(uploaded_file.getvalue(), uploaded_file.name)
+                    if bundle["logs"].empty:
+                        st.error(f"Could not extract any log rows from `{uploaded_file.name}`.")
+                    else:
+                        st.session_state["_last_upload_sig"] = sig
+                        st.session_state["dataset"] = "Custom Upload"
+                        st.session_state["ds_w"] = "Custom Upload"
+                        st.session_state["_pipeline_msg"] = (
+                            f"Normalized {uploaded_file.name}: {len(bundle['logs']):,} rows across "
+                            f"{len(bundle['metrics'])} windows."
+                        )
+                        st.rerun()
+                except Exception as exc:
+                    st.error(f"Failed to process `{uploaded_file.name}`: {exc}")
+    else:
+        pasted_text = st.text_area(
+            "Paste raw log lines",
+            height=170,
+            key="sb_pasted_logs",
+            placeholder="2026-12-07 10:00:01.120 INFO api.gateway: GET /healthz 200\n"
+                        "2026-12-07 10:05:12.450 ERROR auth.service: DB connection timeout\n"
+                        "2026-12-07 10:05:18.900 FATAL order.api: Upstream auth failed",
+        )
+        if st.button("Normalize & Analyze Logs", use_container_width=True, key="sb_normalize_btn"):
+            if not pasted_text or not pasted_text.strip():
+                st.warning("Paste at least one log line first.")
+            else:
+                try:
+                    raw_bytes = pasted_text.encode("utf-8")
+                    with st.spinner("Normalizing schema & running P1 → P4…"):
+                        bundle = core.run_custom_upload_pipeline(raw_bytes, "pasted_logs.log")
+                    if bundle["logs"].empty:
+                        st.error("Could not extract any log rows from pasted text.")
+                    else:
+                        st.session_state["dataset"] = "Custom Upload"
+                        st.session_state["ds_w"] = "Custom Upload"
+                        st.session_state["_pipeline_msg"] = (
+                            f"Normalized {len(bundle['logs']):,} pasted log rows across "
+                            f"{len(bundle['metrics'])} windows."
+                        )
+                        st.rerun()
+                except Exception as exc:
+                    st.error(f"Normalization failed: {exc}")
 
     if st.button("Load Sample Multi-Service Log", use_container_width=True, key="sb_sample_log"):
         sample_bytes = core.sample_incident_log_bytes()

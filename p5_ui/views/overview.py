@@ -118,6 +118,26 @@ with st.expander("1. Data Exploration & Schema (Milestone 1)", expanded=True):
         preview_cols = [c for c in ("log_id", "timestamp", "service", "level", "is_error", "label", "raw_message") if c in logs.columns]
         st.dataframe(logs[preview_cols].head(25), width="stretch", height=260, hide_index=True)
 
+        dl1, dl2 = st.columns(2)
+        with dl1:
+            st.download_button(
+                "Download Normalized unified_logs.csv",
+                data=logs[[c for c in ("log_id", "dataset", "timestamp", "service", "level", "is_error", "label", "raw_message") if c in logs.columns]].to_csv(index=False).encode("utf-8"),
+                file_name=f"{ctx['ds']}_unified_logs.csv",
+                mime="text/csv",
+                use_container_width=True,
+                key=f"dl_logs_{ctx['ds']}",
+            )
+        with dl2:
+            st.download_button(
+                "Download Aggregated metrics_5min.csv",
+                data=metrics.to_csv(index=False).encode("utf-8"),
+                file_name=f"{ctx['ds']}_metrics_5min.csv",
+                mime="text/csv",
+                use_container_width=True,
+                key=f"dl_metrics_{ctx['ds']}",
+            )
+
         c_svc, c_lvl = st.columns(2, gap="large")
         with c_svc:
             err_by_svc = (
