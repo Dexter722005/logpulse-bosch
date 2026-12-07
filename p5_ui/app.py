@@ -1,4 +1,4 @@
-"""LogPulse executive dashboard (P5).
+"""LogPulse incident dashboard (P5).
 
 Run from the repository root:
     streamlit run p5_ui/app.py
@@ -15,7 +15,6 @@ import json
 import os
 import re
 import sys
-from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 import networkx as nx
@@ -50,15 +49,37 @@ try:
 except Exception:
     p4_agents = None
 
-# Force Streamlit's dark base theme without a repo-level .streamlit/config.toml.
+# Report-style palette: warm paper, charcoal ink, one navy accent.
+# Red / amber / green / blue are reserved for status and RCA roles.
+C = {
+    "paper": "#F5F4F0",
+    "white": "#FFFFFF",
+    "line": "#DEDBD3",
+    "line_soft": "#EAE7E0",
+    "ink": "#1D2125",
+    "muted": "#62676D",
+    "faint": "#8E9399",
+    "accent": "#1F3A5F",
+    "red": "#B83A2E",
+    "amber": "#C27C0E",
+    "green": "#2E7D4F",
+    "blue": "#2F5F8F",
+    "grey": "#8A8F95",
+}
+RISK_COLOR = {"LOW": C["green"], "MEDIUM": C["amber"], "HIGH": C["red"], "CRITICAL": C["red"]}
+ROLE_COLOR = {"root_cause": C["red"], "propagator": C["amber"], "victim": C["blue"], "service": C["grey"]}
+ROLE_LABEL = {"root_cause": "Root cause", "propagator": "Propagator", "victim": "Victim", "service": "Service"}
+DATASETS = {"OpenStack": "openstack", "BGL": "bgl"}
+
+# Light theme without a repo-level .streamlit/config.toml.
 try:
     from streamlit import config as _st_config
 
-    _st_config.set_option("theme.base", "dark")
-    _st_config.set_option("theme.primaryColor", "#38bdf8")
-    _st_config.set_option("theme.backgroundColor", "#0a0e17")
-    _st_config.set_option("theme.secondaryBackgroundColor", "#121a2b")
-    _st_config.set_option("theme.textColor", "#e2e8f0")
+    _st_config.set_option("theme.base", "light")
+    _st_config.set_option("theme.primaryColor", C["accent"])
+    _st_config.set_option("theme.backgroundColor", C["paper"])
+    _st_config.set_option("theme.secondaryBackgroundColor", "#ECEAE4")
+    _st_config.set_option("theme.textColor", C["ink"])
 except Exception:
     pass
 
@@ -67,32 +88,11 @@ def _abs(path: str) -> str:
     return path if os.path.isabs(path) else os.path.join(ROOT, path)
 
 
-DATASETS = {"OpenStack": "openstack", "BGL": "bgl"}
-
-C = {
-    "bg": "#0a0e17",
-    "panel": "#111827",
-    "panel2": "#0f1626",
-    "border": "#1e293b",
-    "text": "#e2e8f0",
-    "muted": "#8b9bb4",
-    "accent": "#38bdf8",
-    "red": "#ef4444",
-    "orange": "#f59e0b",
-    "yellow": "#eab308",
-    "green": "#22c55e",
-    "blue": "#3b82f6",
-    "violet": "#a78bfa",
-}
-RISK_COLOR = {"LOW": C["green"], "MEDIUM": C["orange"], "HIGH": "#f97316", "CRITICAL": C["red"]}
-ROLE_COLOR = {"root_cause": C["red"], "propagator": C["orange"], "victim": C["blue"], "service": "#64748b"}
-ROLE_LABEL = {"root_cause": "Root cause", "propagator": "Propagator", "victim": "Victim", "service": "Service"}
-
 st.set_page_config(
-    page_title="LogPulse · Incident Intelligence",
-    page_icon="⚡",
+    page_title="LogPulse · Incident dashboard",
+    page_icon="◉",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 # The theme option above only reaches the browser on the session's next run.
@@ -106,169 +106,110 @@ if "_theme_applied" not in st.session_state:
 # ---------------------------------------------------------------------------
 CSS = f"""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
 
-html, body, [class*="css"], .stApp, .stMarkdown, button, input, textarea {{
-    font-family: 'Inter', system-ui, sans-serif;
-    font-feature-settings: "tnum" 1, "cv11" 1;
+html, body, .stApp, .stMarkdown, button, input, textarea, [data-baseweb] {{
+    font-family: 'IBM Plex Sans', system-ui, sans-serif;
+    font-feature-settings: "tnum" 1;
 }}
-.stApp p, .stMarkdown p {{ font-size: 14px; line-height: 1.55; }}
-[data-testid="stAppDeployButton"], [data-testid="stStatusWidget"] {{ display: none !important; }}
-section[data-testid="stSidebar"] label p {{ font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: {C['muted']}; }}
-.stApp {{
-    background:
-        radial-gradient(1200px 600px at 85% -10%, rgba(56,189,248,0.07), transparent 60%),
-        radial-gradient(900px 500px at -10% 110%, rgba(167,139,250,0.06), transparent 60%),
-        {C['bg']};
-    color: {C['text']};
+.stApp {{ background: {C['paper']}; color: {C['ink']}; }}
+header[data-testid="stHeader"] {{ background: transparent; height: 0; }}
+[data-testid="stToolbar"], [data-testid="stAppDeployButton"], [data-testid="stStatusWidget"],
+section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"] {{
+    display: none !important;
 }}
-header[data-testid="stHeader"] {{ background: transparent; }}
-.block-container {{ padding-top: 1.6rem; padding-bottom: 3rem; max-width: 1480px; }}
-section[data-testid="stSidebar"] {{
-    background: linear-gradient(180deg, #0d1322 0%, #0a0f1b 100%);
-    border-right: 1px solid {C['border']};
+.block-container {{ padding-top: 1.2rem; padding-bottom: 2.5rem; max-width: 1280px; }}
+.stMarkdown p, .stMarkdown li {{ font-size: 14px; line-height: 1.6; color: {C['ink']}; }}
+.stMarkdown code {{
+    font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; color: {C['accent']};
+    background: #ECEAE4; border-radius: 3px; padding: 1px 4px;
 }}
-section[data-testid="stSidebar"] .block-container {{ padding-top: 1rem; }}
-h1, h2, h3, h4 {{ color: {C['text']}; letter-spacing: -0.01em; }}
-hr {{ border-color: {C['border']} !important; }}
+label p, [data-testid="stWidgetLabel"] p {{ font-size: 12px !important; color: {C['muted']} !important; font-weight: 500 !important; }}
 
-/* Tabs */
-.stTabs [data-baseweb="tab-list"] {{
-    gap: 6px; background: {C['panel2']}; padding: 6px; border-radius: 12px;
-    border: 1px solid {C['border']};
-}}
+/* Tabs: plain underline navigation */
+.stTabs [data-baseweb="tab-list"] {{ gap: 28px; border-bottom: 1px solid {C['line']}; }}
 .stTabs [data-baseweb="tab"] {{
-    height: 42px; padding: 0 18px; border-radius: 8px; color: {C['muted']};
-    font-weight: 600; font-size: 0.92rem; background: transparent;
+    height: 42px; padding: 0; background: transparent; color: {C['muted']}; font-size: 14px; font-weight: 500;
 }}
-.stTabs [aria-selected="true"] {{
-    background: linear-gradient(135deg, rgba(56,189,248,0.18), rgba(167,139,250,0.14)) !important;
-    color: {C['text']} !important;
-}}
-.stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"] {{ display: none; }}
+.stTabs [aria-selected="true"] {{ color: {C['ink']} !important; }}
+.stTabs [data-baseweb="tab-highlight"] {{ background: {C['ink']}; height: 2px; }}
+.stTabs [data-baseweb="tab-border"] {{ display: none; }}
 
-/* Buttons */
+/* Buttons: quiet outlines */
 .stButton > button {{
-    border-radius: 10px; border: 1px solid {C['border']}; background: {C['panel']};
-    color: {C['text']}; font-weight: 600; transition: all .15s ease;
+    border-radius: 4px; border: 1px solid {C['line']}; background: {C['white']}; color: {C['ink']};
+    font-weight: 500; font-size: 13px; box-shadow: none;
 }}
-.stButton > button:hover {{ border-color: {C['accent']}; color: {C['accent']}; transform: translateY(-1px); }}
-.stButton > button[kind="primary"] {{
-    background: linear-gradient(135deg, #0ea5e9, #6366f1); border: none; color: white;
-    box-shadow: 0 6px 20px rgba(14,165,233,0.25);
-}}
-.stButton > button[kind="primary"]:hover {{ color: white; filter: brightness(1.1); }}
+.stButton > button:hover {{ border-color: {C['accent']}; color: {C['accent']}; background: {C['white']}; }}
+.stButton > button[kind="primary"] {{ background: {C['accent']}; border-color: {C['accent']}; color: #fff; }}
+.stButton > button[kind="primary"]:hover {{ background: #16304F; color: #fff; }}
 
-/* Expanders */
+/* Expanders as hairline rows */
 div[data-testid="stExpander"] details {{
-    background: {C['panel']}; border: 1px solid {C['border']}; border-radius: 12px;
+    border: none; border-bottom: 1px solid {C['line']}; border-radius: 0; background: transparent;
 }}
-div[data-testid="stExpander"] summary:hover {{ color: {C['accent']}; }}
+div[data-testid="stExpander"] summary {{ padding-left: 0; }}
+div[data-testid="stExpander"] summary p {{ font-size: 14px; }}
 
 /* Chat */
-div[data-testid="stChatMessage"] {{
-    background: {C['panel']}; border: 1px solid {C['border']}; border-radius: 14px; padding: 14px 16px;
+div[data-testid="stChatMessage"] {{ background: transparent; padding: 10px 0; border-bottom: 1px solid {C['line_soft']}; border-radius: 0; }}
+
+/* Page furniture */
+.lp-top {{ display:flex; justify-content:space-between; align-items:baseline; padding-bottom:12px;
+    border-bottom:1px solid {C['line']}; margin-bottom:14px; }}
+.lp-mark {{ font-weight:600; font-size:15px; letter-spacing:-0.01em; color:{C['ink']}; }}
+.lp-mark span {{ color:{C['faint']}; font-weight:400; }}
+.lp-top .r {{ font-size:12px; color:{C['faint']}; }}
+.lp-title {{ margin: 18px 0 4px; }}
+.lp-title h1 {{ font-size: 28px; font-weight: 600; margin: 0; padding: 0; color:{C['ink']}; letter-spacing:-0.015em; }}
+.lp-title .status {{ font-size: 14px; color: {C['muted']}; margin-top: 4px; }}
+.lp-dot {{ display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; vertical-align:1px; }}
+.lp-h {{ font-size: 15px; font-weight: 600; color: {C['ink']}; margin: 34px 0 10px; }}
+.lp-sub {{ font-size: 12px; color: {C['faint']}; font-weight: 400; margin-left: 8px; }}
+.lp-note {{ font-size: 12.5px; color: {C['faint']}; margin: 2px 0 10px; }}
+.lp-muted {{ font-size: 13px; color: {C['muted']}; }}
+
+.lp-stats {{ display:grid; grid-template-columns: repeat(4, 1fr); border-top:1px solid {C['line']}; border-bottom:1px solid {C['line']}; margin-top: 20px; }}
+.lp-stat {{ padding: 16px 18px 14px; border-left: 1px solid {C['line']}; min-width: 0; }}
+.lp-stat:first-child {{ border-left: none; padding-left: 0; }}
+.lp-stat .l {{ font-size: 12.5px; color: {C['muted']}; }}
+.lp-stat .v {{ font-size: 30px; font-weight: 500; color: {C['ink']}; margin-top: 4px; line-height:1.15;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
+.lp-stat .v.mono {{ font-family:'IBM Plex Mono', monospace; font-size: 18px; padding: 9px 0 5px; }}
+.lp-stat .s {{ font-size: 12px; color: {C['faint']}; margin-top: 4px; }}
+@media (max-width: 760px) {{
+    .lp-stats {{ grid-template-columns: repeat(2, 1fr); }}
+    .lp-stat:nth-child(3) {{ border-left:none; padding-left:0; }}
 }}
 
-/* Cards */
-.lp-hero {{
-    display:flex; justify-content:space-between; align-items:center; gap:24px; flex-wrap:wrap;
-    padding: 18px 22px; border-radius: 14px; margin-bottom: 16px;
-    background: linear-gradient(135deg, rgba(17,24,39,0.95), rgba(15,22,38,0.95));
-    border: 1px solid {C['border']};
-    box-shadow: 0 10px 40px rgba(0,0,0,0.30);
-}}
-.lp-hero .eyebrow {{ font-size:12px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:{C['accent']}; }}
-.lp-hero h1 {{ margin:4px 0 0; padding:0; font-size: 22px; font-weight: 700; line-height:1.3; color:{C['text']}; }}
-.lp-hero .subline {{ margin: 4px 0 0; color: {C['muted']}; font-size: 13px; }}
-.lp-foot {{
-    display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-top:40px; padding:16px 2px 0;
-    border-top:1px solid {C['border']}; color:{C['muted']}; font-size:12px;
-}}
-.lp-foot b {{ color:{C['text']}; font-weight:600; }}
-.lp-chip {{
-    display:inline-flex; align-items:center; gap:8px; padding: 6px 12px; border-radius: 999px;
-    font-size: 0.78rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
-    border: 1px solid; white-space: nowrap;
-}}
-.lp-dot {{ width:8px; height:8px; border-radius:50%; display:inline-block; }}
-.lp-pulse {{ animation: lp-pulse 1.8s infinite; }}
-@keyframes lp-pulse {{
-    0% {{ box-shadow: 0 0 0 0 currentColor; }}
-    70% {{ box-shadow: 0 0 0 8px rgba(0,0,0,0); }}
-    100% {{ box-shadow: 0 0 0 0 rgba(0,0,0,0); }}
-}}
-.lp-kpi {{
-    position: relative; overflow:hidden;
-    background: linear-gradient(160deg, {C['panel']}, {C['panel2']});
-    border: 1px solid {C['border']}; border-radius: 16px; padding: 18px 20px; height: 100%;
-    transition: border-color .2s ease, transform .2s ease;
-}}
-.lp-kpi:hover {{ border-color: rgba(56,189,248,0.5); transform: translateY(-2px); }}
-.lp-kpi::before {{
-    content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background: var(--kc);
-}}
-.lp-kpi .lbl {{ color:{C['muted']}; font-size:12px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; }}
-.lp-kpi .val {{ font-size:28px; font-weight:700; margin-top:6px; color:{C['text']}; line-height:1.2; word-break: break-word; }}
-.lp-kpi .val.small {{ font-size:16px; font-weight:600; padding-top:9px; padding-bottom:5px; font-family:'JetBrains Mono', monospace;
-    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; word-break:normal; }}
-.lp-kpi .sub {{ color:{C['muted']}; font-size:12px; margin-top:6px; }}
-.lp-section {{ display:flex; align-items:baseline; justify-content:space-between; gap:12px; flex-wrap:wrap; margin: 28px 0 10px; }}
-.lp-section h3 {{ margin:0; padding:0; font-size:16px; font-weight:600; color:{C['text']}; }}
-.lp-section span {{ color:{C['muted']}; font-size:12px; }}
-.lp-card {{
-    background: {C['panel']}; border: 1px solid {C['border']}; border-radius: 14px; padding: 16px 18px;
-}}
-.lp-svc {{
-    background: {C['panel']}; border: 1px solid {C['border']}; border-radius: 12px; padding: 12px 14px;
-    border-top: 3px solid var(--sc); margin-bottom: 10px;
-}}
-.lp-svc .name {{ font-family:'JetBrains Mono', monospace; font-size:12.5px; color:{C['text']}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
-.lp-tag {{ display:inline-block; font-family:'JetBrains Mono', monospace; font-size:11.5px; color:#cbd5e1; background:#0b1220;
-    border:1px solid {C['border']}; border-radius:6px; padding:2px 7px; margin:3px 4px 0 0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }}
-.lp-svc .meta {{ display:flex; justify-content:space-between; margin-top:8px; font-size:0.76rem; color:{C['muted']}; }}
-.lp-svc .state {{ font-weight:700; color: var(--sc); }}
-.lp-banner {{
-    border-radius: 12px; padding: 12px 16px; font-size: 0.86rem; margin: 6px 0 12px;
-    border: 1px dashed rgba(245,158,11,0.5); background: rgba(245,158,11,0.07); color: #fcd34d;
-}}
-.lp-banner.info {{ border-color: rgba(56,189,248,0.45); background: rgba(56,189,248,0.06); color: #7dd3fc; }}
-.lp-log {{
-    font-family:'JetBrains Mono', monospace; font-size:0.78rem; color:#cbd5e1;
-    background:#070b13; border:1px solid {C['border']}; border-left:3px solid var(--lc, {C['red']});
-    border-radius:8px; padding:8px 12px; margin:6px 0; white-space:pre-wrap; word-break:break-word;
-}}
-.lp-action {{
-    background: linear-gradient(160deg, {C['panel']}, {C['panel2']});
-    border: 1px solid {C['border']}; border-radius: 14px; padding: 16px 18px; margin-bottom: 12px;
-    display:flex; gap:16px; align-items:flex-start;
-}}
-.lp-action .rank {{
-    flex: 0 0 34px; height:34px; border-radius:10px; display:flex; align-items:center; justify-content:center;
-    font-weight:800; background: rgba(56,189,248,0.12); color:{C['accent']}; border:1px solid rgba(56,189,248,0.35);
-}}
-.lp-action .body {{ flex:1; }}
-.lp-action .title {{ font-weight:600; color:{C['text']}; font-size:0.93rem; line-height:1.45; }}
-.lp-action .meta {{ display:flex; gap:18px; flex-wrap:wrap; margin-top:10px; font-size:0.78rem; color:{C['muted']}; }}
-.lp-bar {{ height:6px; border-radius:999px; background:#1f2937; overflow:hidden; width:140px; display:inline-block; vertical-align:middle; margin-left:6px; }}
-.lp-bar > i {{ display:block; height:100%; background: linear-gradient(90deg,#38bdf8,#a78bfa); }}
-.lp-why {{
-    background: linear-gradient(135deg, rgba(56,189,248,0.08), rgba(167,139,250,0.06));
-    border: 1px solid rgba(56,189,248,0.25); border-radius: 14px; padding: 18px 20px; line-height:1.6;
-}}
-.lp-why .k {{ color:{C['accent']}; font-weight:700; font-size:0.76rem; letter-spacing:.08em; text-transform:uppercase; }}
-.lp-src {{ display:flex; align-items:center; justify-content:space-between; font-size:0.8rem; padding:6px 0; color:{C['muted']}; border-bottom:1px solid rgba(30,41,59,0.6); }}
-.lp-src b {{ color:{C['text']}; font-weight:500; font-family:'JetBrains Mono', monospace; font-size:0.76rem; }}
-.lp-brand {{ display:flex; align-items:center; gap:10px; margin-bottom: 6px; }}
-.lp-brand .logo {{
-    width:36px; height:36px; border-radius:10px; display:flex; align-items:center; justify-content:center;
-    background: linear-gradient(135deg,#0ea5e9,#8b5cf6); font-size:1.1rem; box-shadow:0 6px 18px rgba(14,165,233,0.35);
-}}
-.lp-brand .t {{ font-weight:800; font-size:1.15rem; color:{C['text']}; }}
-.lp-brand .s {{ font-size:0.72rem; color:{C['muted']}; letter-spacing:.05em; text-transform:uppercase; }}
-.lp-drv {{ padding:8px 0 8px 14px; border-left:2px solid {C['border']}; margin:4px 0; color:#cbd5e1; font-size:0.86rem; }}
-.lp-muted {{ color:{C['muted']}; font-size:13px; }}
-.stMarkdown code {{ color:#7dd3fc; background:#0b1220; border:1px solid {C['border']}; border-radius:5px; padding:1px 5px; font-size:12.5px; }}
+.lp-rows {{ border-top: 1px solid {C['line']}; }}
+.lp-row {{ display:flex; align-items:center; gap:10px; padding: 8px 0; border-bottom: 1px solid {C['line_soft']}; font-size: 13px; }}
+.lp-row .n {{ font-family:'IBM Plex Mono', monospace; font-size: 12.5px; color:{C['ink']}; flex:1; min-width:0;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
+.lp-row .m {{ color:{C['muted']}; white-space:nowrap; }}
+.lp-row .k {{ color:{C['faint']}; width: 84px; text-align:right; white-space:nowrap; }}
+
+.lp-big {{ font-size: 44px; font-weight: 500; color:{C['ink']}; line-height:1; }}
+.lp-kv {{ display:flex; gap: 32px; margin-top: 14px; }}
+.lp-kv .l {{ font-size:12.5px; color:{C['muted']}; }}
+.lp-kv .v {{ font-size:16px; font-weight:500; color:{C['ink']}; margin-top:2px; }}
+.lp-list {{ margin: 10px 0 0; padding-left: 18px; color:{C['ink']}; font-size:13.5px; line-height:1.6; }}
+.lp-list li {{ margin-bottom: 4px; }}
+
+.lp-log {{ font-family:'IBM Plex Mono', monospace; font-size:12px; color:{C['ink']}; background:{C['white']};
+    border:1px solid {C['line_soft']}; border-radius:3px; padding:6px 10px; margin:6px 0; white-space:pre-wrap; word-break:break-word; }}
+
+.lp-summary {{ font-size: 17px; font-weight: 500; color:{C['ink']}; line-height:1.5; max-width: 900px; }}
+.lp-why {{ font-size: 14px; color:{C['ink']}; line-height:1.7; max-width: 900px; margin-top: 10px; }}
+.lp-act {{ display:flex; gap:16px; padding: 14px 0; border-bottom: 1px solid {C['line_soft']}; }}
+.lp-act .i {{ font-size: 20px; font-weight: 500; color:{C['faint']}; width: 22px; line-height:1.2; }}
+.lp-act .t {{ font-size: 14px; color:{C['ink']}; line-height:1.5; }}
+.lp-act .m {{ font-size: 12.5px; color:{C['muted']}; margin-top: 4px; }}
+
+.lp-foot {{ display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-top:48px; padding-top:12px;
+    border-top:1px solid {C['line']}; font-size:12px; color:{C['faint']}; }}
+.lp-foot .ok {{ color:{C['green']}; }}
+.lp-foot .fb {{ color:{C['amber']}; }}
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
@@ -337,42 +278,38 @@ def esc(value: Any) -> str:
 
 def severity_band(score: float) -> Tuple[str, str]:
     if score >= 80:
-        return "CRITICAL", C["red"]
+        return "Critical", C["red"]
     if score >= 60:
-        return "HIGH", "#f97316"
+        return "High", C["red"]
     if score >= 40:
-        return "MEDIUM", C["orange"]
-    return "LOW", C["yellow"]
+        return "Medium", C["amber"]
+    return "Low", C["grey"]
 
 
-def section(title: str, hint: str = "") -> None:
-    st.markdown(f'<div class="lp-section"><h3>{esc(title)}</h3><span>{esc(hint)}</span></div>', unsafe_allow_html=True)
+def heading(title: str, sub: str = "") -> None:
+    extra = f'<span class="lp-sub">{esc(sub)}</span>' if sub else ""
+    st.markdown(f'<div class="lp-h">{esc(title)}{extra}</div>', unsafe_allow_html=True)
 
 
-def banner(text: str, kind: str = "warn") -> None:
-    cls = "lp-banner info" if kind == "info" else "lp-banner"
-    st.markdown(f'<div class="{cls}">{text}</div>', unsafe_allow_html=True)
+def note(text: str) -> None:
+    st.markdown(f'<div class="lp-note">{text}</div>', unsafe_allow_html=True)
 
 
-def kpi(label: str, value: str, sub: str, color: str, small: bool = False) -> str:
-    vcls = "val small" if small else "val"
-    return (
-        f'<div class="lp-kpi" style="--kc:{color}"><div class="lbl">{esc(label)}</div>'
-        f'<div class="{vcls}" title="{esc(value)}">{esc(value)}</div><div class="sub">{sub}</div></div>'
-    )
+def dot(color: str) -> str:
+    return f'<span class="lp-dot" style="background:{color}"></span>'
 
 
-def base_layout(fig: go.Figure, height: int = 380, **kw: Any) -> go.Figure:
+def base_layout(fig: go.Figure, height: int = 360, **kw: Any) -> go.Figure:
     layout: Dict[str, Any] = dict(
-        template="plotly_dark",
+        template="plotly_white",
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="Inter, sans-serif", color=C["muted"], size=12),
-        margin=dict(l=8, r=8, t=36, b=8),
+        font=dict(family="IBM Plex Sans, sans-serif", color=C["muted"], size=12),
+        margin=dict(l=4, r=4, t=28, b=4),
         height=height,
-        hoverlabel=dict(bgcolor="#0f172a", bordercolor=C["border"], font=dict(family="Inter", size=12, color=C["text"])),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0, bgcolor="rgba(0,0,0,0)",
-                    font=dict(color=C["text"])),
+        hoverlabel=dict(bgcolor=C["white"], bordercolor=C["line"], font=dict(family="IBM Plex Sans", size=12, color=C["ink"])),
+        legend=dict(orientation="h", yanchor="bottom", y=1.0, xanchor="left", x=0, bgcolor="rgba(0,0,0,0)",
+                    font=dict(color=C["muted"], size=12)),
     )
     layout.update(kw)
     fig.update_layout(**layout)
@@ -660,164 +597,132 @@ def ask(question: str, ds: str, ds_label: str, data: Dict[str, Any], logs: pd.Da
 
 
 # ---------------------------------------------------------------------------
-# Sidebar
+# Top bar and controls
 # ---------------------------------------------------------------------------
 data = load_all()
 
-with st.sidebar:
-    st.markdown(
-        '<div class="lp-brand"><div class="logo">⚡</div><div><div class="t">LogPulse</div>'
-        '<div class="s">Predictive Incident Intelligence</div></div></div>',
-        unsafe_allow_html=True,
-    )
-    st.divider()
-    ds_label = st.segmented_control("Dataset", list(DATASETS), default="OpenStack", key="ds_label") or "OpenStack"
-    ds = DATASETS[ds_label]
-    min_sev = st.slider("Minimum anomaly severity", 0, 100, 0, step=5,
-                        help="Hide anomaly windows below this 0–100 severity score.")
-    st.caption("Bands: Low < 40 · Medium 40–60 · High 60–80 · Critical ≥ 80")
+SOURCES = [
+    ("metrics", METRICS_PATH),
+    ("logs", UNIFIED_LOGS_PATH),
+    ("anomalies", ANOMALIES_PATH),
+    ("predictions", PREDICTIONS_PATH),
+    ("rca graph", RCA_GRAPH_PATH),
+    ("advisor", ADVISOR_REPORT_PATH),
+]
+agents_ready = p4_agents is not None and hasattr(p4_agents, "ask_logs")
+pipeline_ready = p4_agents is not None and hasattr(p4_agents, "run_incident_pipeline")
 
-    run_label = "Run Multi-Agent Pipeline" if p4_agents is not None and hasattr(p4_agents, "run_incident_pipeline") else "Refresh pipeline outputs"
-    if st.button("▶  Run Multi-Agent Pipeline", type="primary", width="stretch", help=run_label):
-        if p4_agents is not None and hasattr(p4_agents, "run_incident_pipeline"):
-            with st.spinner(f"Running LangGraph agents on {ds_label}…"):
+st.markdown(
+    '<div class="lp-top"><div class="lp-mark">LogPulse <span>/ Incident intelligence</span></div>'
+    '<div class="r">Bosch predictive incident hackathon · P5 dashboard</div></div>',
+    unsafe_allow_html=True,
+)
+
+cc1, cc2, cc3 = st.columns([1.1, 1.8, 1.1], vertical_alignment="bottom")
+with cc1:
+    ds_label = st.segmented_control("Dataset", list(DATASETS), default="OpenStack", key="ds_label") or "OpenStack"
+with cc2:
+    min_sev = st.slider("Minimum anomaly severity (0–100)", 0, 100, 0, step=5, key="min_sev")
+with cc3:
+    if st.button("Run multi-agent pipeline", type="primary", width="stretch",
+                 help="Calls p4_agents.run_incident_pipeline(dataset) when P4 is merged; otherwise reloads the JSON outputs."):
+        ds_run = DATASETS[ds_label]
+        if pipeline_ready:
+            with st.spinner(f"Running agents on {ds_label}…"):
                 try:
-                    p4_agents.run_incident_pipeline(ds)
-                    st.session_state["_pipeline_msg"] = ("ok", f"Multi-agent pipeline finished for {ds_label}.")
+                    p4_agents.run_incident_pipeline(ds_run)
+                    st.session_state["_pipeline_msg"] = f"Pipeline finished for {ds_label}."
                 except Exception as exc:
-                    st.session_state["_pipeline_msg"] = ("err", f"Pipeline failed: {exc}")
+                    st.session_state["_pipeline_msg"] = f"Pipeline failed: {exc}"
         else:
-            st.session_state["_pipeline_msg"] = ("info", "p4_agents not merged yet — reloaded the latest JSON outputs.")
+            st.session_state["_pipeline_msg"] = "p4_agents is not merged yet, so the latest JSON outputs were reloaded."
         st.cache_data.clear()
         st.rerun()
+if "_pipeline_msg" in st.session_state:
+    st.toast(st.session_state.pop("_pipeline_msg"))
 
-    if "_pipeline_msg" in st.session_state:
-        kind, msg = st.session_state.pop("_pipeline_msg")
-        st.toast(msg, icon="✅" if kind == "ok" else ("⚠️" if kind == "err" else "🔄"))
-
-    st.markdown(f'<div style="margin:22px 0 4px;font-size:12px;font-weight:600;letter-spacing:.06em;'
-                f'text-transform:uppercase;color:{C["muted"]}">Pipeline sources</div>', unsafe_allow_html=True)
-    sources = [
-        ("P1 · metrics_5min.csv", METRICS_PATH),
-        ("P1 · unified_logs.csv", UNIFIED_LOGS_PATH),
-        ("P2 · anomalies.json", ANOMALIES_PATH),
-        ("P2 · predictions.json", PREDICTIONS_PATH),
-        ("P3 · rca_graph.json", RCA_GRAPH_PATH),
-        ("P4 · advisor_report.json", ADVISOR_REPORT_PATH),
-    ]
-    rows = []
-    for name, path in sources:
-        ok = os.path.exists(_abs(path))
-        color = C["green"] if ok else C["orange"]
-        state = "live" if ok else "fallback"
-        rows.append(
-            f'<div class="lp-src"><b>{esc(name)}</b><span style="color:{color};font-weight:600">'
-            f'<span class="lp-dot" style="background:{color};margin-right:6px"></span>{state}</span></div>'
-        )
-    agent_ok = p4_agents is not None and hasattr(p4_agents, "ask_logs")
-    rows.append(
-        f'<div class="lp-src"><b>P4 · p4_agents module</b><span style="color:{C["green"] if agent_ok else C["orange"]};font-weight:600">'
-        f'<span class="lp-dot" style="background:{C["green"] if agent_ok else C["orange"]};margin-right:6px"></span>'
-        f'{"live" if agent_ok else "fallback"}</span></div>'
-    )
-    st.markdown("".join(rows), unsafe_allow_html=True)
-
+ds = DATASETS[ds_label]
 
 # ---------------------------------------------------------------------------
 # Per-dataset views
 # ---------------------------------------------------------------------------
 metrics = data["metrics"][data["metrics"]["dataset"] == ds].copy()
-logs_all = data["logs"]
-logs = logs_all[logs_all["dataset"] == ds]
+logs = data["logs"][data["logs"]["dataset"] == ds]
 anoms_all, anoms_live = dataset_anomalies(data, ds)
 anoms = sorted([a for a in anoms_all if a["severity_score"] >= min_sev], key=lambda a: -a["severity_score"])
 rca, rca_live = dataset_rca(data, ds, logs)
 pred = (data["predictions"] or {}).get(ds) if isinstance(data["predictions"], dict) else None
 
 risk = (pred or {}).get("risk_level", "UNKNOWN")
-risk_c = RISK_COLOR.get(risk, C["muted"])
+risk_c = RISK_COLOR.get(risk, C["grey"])
 span = ""
 if not metrics.empty:
-    span = f"{metrics['time_bucket'].min():%d %b %Y %H:%M} → {metrics['time_bucket'].max():%d %b %Y %H:%M}"
+    span = f"{metrics['time_bucket'].min():%d %b %Y %H:%M} – {metrics['time_bucket'].max():%d %b %Y %H:%M}"
 
-n_live = sum(os.path.exists(_abs(p)) for _, p in sources)
+roots = rca.get("root_cause_services") or []
+if roots:
+    at_risk, at_src = roots[0], "root cause in the RCA graph" if rca_live else "earliest failing service"
+elif anoms_all and anoms_all[0]["affected_services"]:
+    at_risk = pd.Series([s for a in anoms_all for s in a["affected_services"]]).mode()[0]
+    at_src = "most affected by anomalies"
+else:
+    at_risk, at_src = "—", "no errors observed"
+
+status_bits = [f'{dot(risk_c)}<b style="color:{risk_c};font-weight:600">{esc(risk.title())} risk</b>']
+if pred:
+    status_bits.append(f"{float(pred.get('failure_probability', 0)) * 100:.1f}% failure probability")
+status_bits.append(f"{len(anoms_all)} anomaly windows")
+status_bits.append(esc(span))
 st.markdown(
-    f"""
-<div class="lp-hero">
-  <div>
-    <div class="eyebrow">Predictive incident intelligence</div>
-    <h1>{esc(ds_label)} incident overview</h1>
-    <div class="subline">{esc(span)} &nbsp;·&nbsp; {len(logs):,} log lines &nbsp;·&nbsp; {logs["service"].nunique()} services</div>
-  </div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap">
-    <span class="lp-chip" style="color:{risk_c};border-color:{risk_c}55;background:{risk_c}14">
-      <span class="lp-dot lp-pulse" style="background:{risk_c};color:{risk_c}"></span>{esc(risk)} risk</span>
-    <span class="lp-chip" style="color:{C['violet']};border-color:{C['violet']}55;background:{C['violet']}12">
-      {len(anoms_all)} anomaly windows</span>
-    <span class="lp-chip" style="color:{C['accent']};border-color:{C['accent']}55;background:{C['accent']}12">
-      {n_live}/{len(sources)} sources live</span>
-  </div>
-</div>
-""",
+    f'<div class="lp-title"><h1>{esc(ds_label)}</h1><div class="status">{" &nbsp;·&nbsp; ".join(status_bits)}</div></div>',
     unsafe_allow_html=True,
 )
 
-tab1, tab2, tab3 = st.tabs(
-    ["Day 1 · Log explorer & early detection", "Day 2 · Prediction, root cause & remediation", "Ask your logs"]
-)
+tab1, tab2, tab3 = st.tabs(["Day 1 · Log explorer", "Day 2 · Prediction & root cause", "Ask the logs"])
 
 # ---------------------------------------------------------------------------
-# Tab 1
+# Tab 1: log explorer and early detection
 # ---------------------------------------------------------------------------
 with tab1:
     total_logs = int(metrics["total_logs"].sum()) if not metrics.empty else len(logs)
     total_err = int(metrics["error_count"].sum()) if not metrics.empty else int(logs["is_error"].sum())
     err_rate = (total_err / total_logs * 100) if total_logs else 0.0
     peak_rate = float(metrics["error_rate"].max() * 100) if not metrics.empty else 0.0
-    roots = rca.get("root_cause_services") or []
-    if roots:
-        at_risk, at_src = roots[0], "RCA graph root cause" if rca_live else "earliest failing service"
-    elif anoms_all and anoms_all[0]["affected_services"]:
-        at_risk, at_src = pd.Series([s for a in anoms_all for s in a["affected_services"]]).mode()[0], "most-affected service"
-    else:
-        at_risk, at_src = "—", "no errors observed"
 
-    cols = st.columns(4)
-    cards = [
-        kpi("Total logs", f"{total_logs:,}", f"{len(metrics)} five-minute windows", C["accent"]),
-        kpi("Error rate", f"{err_rate:.2f}%", f"{total_err:,} errors · peak {peak_rate:.1f}%",
-            C["red"] if err_rate > 5 else (C["orange"] if err_rate > 0.5 else C["green"])),
-        kpi("Detected anomalies", f"{len(anoms)}", f"of {len(anoms_all)} · severity ≥ {min_sev}"
-            + ("" if anoms_live else " · <span style='color:#fcd34d'>metrics fallback</span>"), C["violet"]),
-        kpi("Primary at-risk service", at_risk, esc(at_src), C["orange"], small=True),
-    ]
-    for col, card in zip(cols, cards):
-        col.markdown(card, unsafe_allow_html=True)
+    st.markdown(
+        f'<div class="lp-stats">'
+        f'<div class="lp-stat"><div class="l">Total logs</div><div class="v">{total_logs:,}</div>'
+        f'<div class="s">{len(metrics)} five-minute windows</div></div>'
+        f'<div class="lp-stat"><div class="l">Error rate</div><div class="v">{err_rate:.2f}%</div>'
+        f'<div class="s">{total_err:,} errors · peak {peak_rate:.1f}%</div></div>'
+        f'<div class="lp-stat"><div class="l">Detected anomalies</div><div class="v">{len(anoms)}</div>'
+        f'<div class="s">{"of " + str(len(anoms_all)) + " at severity ≥ " + str(min_sev) if min_sev else "windows flagged"}</div></div>'
+        f'<div class="lp-stat"><div class="l">Primary at-risk service</div>'
+        f'<div class="v mono" title="{esc(at_risk)}">{esc(at_risk)}</div><div class="s">{esc(at_src)}</div></div>'
+        f"</div>",
+        unsafe_allow_html=True,
+    )
 
-    section("Traffic vs. error rate", "Hover for detail · drag to zoom · double-click to reset")
+    heading("Traffic and error rate", "per five-minute window")
     if not anoms_live:
-        banner("<b>anomalies.json</b> isn't merged yet — red markers below come from a rolling z-score on "
-               "<code>metrics_5min.csv</code>.")
+        note("anomalies.json is not merged yet, so the markers below come from a rolling z-score on metrics_5min.csv.")
     if metrics.empty:
-        banner("metrics_5min.csv is missing — run <code>python p1_data/ingest.py</code> first.")
+        note("metrics_5min.csv is missing. Run <code>python p1_data/ingest.py</code> first.")
     else:
         mb = metrics.copy()
-        mb["bucket_s"] = mb["time_bucket"].dt.strftime("%Y-%m-%d %H:%M:%S")
+        mb["bucket_s"] = mb["time_bucket"].dt.strftime("%Y-%m-%d %H:%M")
         # Buckets are sparse (days-long gaps), so plot them as evenly spaced categories.
         mb["xl"] = mb["time_bucket"].dt.strftime("%d %b %H:%M")
-        label_to_bucket = dict(zip(mb["xl"], mb["time_bucket"]))
         fig = go.Figure()
         fig.add_trace(go.Bar(
-            x=mb["xl"], y=mb["total_logs"], name="Total logs",
-            marker=dict(color="rgba(56,189,248,0.35)", line=dict(color="rgba(56,189,248,0.7)", width=0.5)),
+            x=mb["xl"], y=mb["total_logs"], name="Logs", marker=dict(color="#CDD1D6"),
             customdata=np.stack([mb["bucket_s"], mb["error_count"]], axis=-1),
-            hovertemplate="<b>%{customdata[0]}</b><br>Logs: %{y:,}<br>Errors: %{customdata[1]:,}<extra></extra>",
+            hovertemplate="<b>%{customdata[0]}</b><br>%{y:,} logs · %{customdata[1]:,} errors<extra></extra>",
         ))
         fig.add_trace(go.Scatter(
-            x=mb["xl"], y=mb["error_rate"] * 100, name="Error rate %", yaxis="y2", mode="lines",
-            line=dict(color=C["orange"], width=2, shape="linear"),
-            fill="tozeroy", fillcolor="rgba(245,158,11,0.08)",
-            hovertemplate="%{x}<br>Error rate: %{y:.2f}%<extra></extra>",
+            x=mb["xl"], y=mb["error_rate"] * 100, name="Error rate", yaxis="y2", mode="lines",
+            line=dict(color=C["accent"], width=1.8),
+            hovertemplate="%{x}<br>Error rate %{y:.2f}%<extra></extra>",
         ))
         if anoms:
             ad = pd.DataFrame(anoms)
@@ -827,180 +732,156 @@ with tab1:
             ad["svc"] = ad["affected_services"].apply(lambda s: ", ".join(s) or "—")
             fig.add_trace(go.Scatter(
                 x=ad["xl"], y=ad["y"], name="Anomaly", yaxis="y2", mode="markers",
-                marker=dict(symbol="diamond", size=ad["severity_score"] / 100 * 12 + 9, color=C["red"],
-                            line=dict(color="white", width=1.2)),
-                customdata=np.stack([ad["severity_score"], ad["svc"], ad["anomaly_id"]], axis=-1),
-                hovertemplate="<b>⚠ %{customdata[2]}</b><br>%{x}<br>Severity: %{customdata[0]:.1f}/100"
-                              "<br>Services: %{customdata[1]}<extra></extra>",
+                marker=dict(symbol="diamond", size=11, color=C["red"], line=dict(color=C["white"], width=1)),
+                customdata=np.stack([ad["severity_score"], ad["svc"]], axis=-1),
+                hovertemplate="<b>Anomaly</b> · %{x}<br>Severity %{customdata[0]:.1f}<br>%{customdata[1]}<extra></extra>",
             ))
         base_layout(
-            fig, height=420, bargap=0.15, dragmode="zoom", clickmode="event+select",
-            xaxis=dict(type="category", showgrid=False, linecolor=C["border"], tickangle=0,
-                       tickvals=list(mb["xl"].iloc[::max(1, len(mb) // 7)]), tickfont=dict(size=11),
-                       rangeslider=dict(visible=True, thickness=0.07, bgcolor="#0f1626")),
-            yaxis=dict(title="Logs / 5 min", gridcolor="rgba(148,163,184,0.08)", zeroline=False),
-            yaxis2=dict(title="Error rate %", overlaying="y", side="right", showgrid=False, zeroline=False,
-                        rangemode="tozero"),
+            fig, height=380, bargap=0.25, hovermode="x unified",
+            xaxis=dict(type="category", showgrid=False, linecolor=C["line"], tickangle=0, tickfont=dict(size=11),
+                       tickvals=list(mb["xl"].iloc[::max(1, len(mb) // 6)])),
+            yaxis=dict(title=dict(text="logs", font=dict(size=11)), gridcolor=C["line_soft"], zeroline=False),
+            yaxis2=dict(title=dict(text="error rate %", font=dict(size=11)), overlaying="y", side="right",
+                        showgrid=False, zeroline=False, rangemode="tozero"),
         )
-        ev = st.plotly_chart(fig, width="stretch", key=f"timeline_{ds}", on_select="rerun", selection_mode="points",
-                             config={"displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2d"]})
+        st.plotly_chart(fig, width="stretch", key=f"timeline_{ds}",
+                        config={"displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2d"]})
 
-        picked = None
-        try:
-            pts = ev.selection.points if ev else []
-            if pts:
-                picked = label_to_bucket.get(pts[0].get("x"))
-        except Exception:
-            picked = None
-
-        # Window picker: anomaly windows first, then the rest. A chart click overrides it.
+        heading("Window drill-down")
         anom_ts = {pd.to_datetime(a["time_bucket"]): a for a in anoms_all}
-        opts = sorted(anom_ts, key=lambda t: -anom_ts[t]["severity_score"]) +             [t for t in mb.sort_values("error_count", ascending=False)["time_bucket"] if t not in anom_ts]
+        opts = sorted(anom_ts, key=lambda t: -anom_ts[t]["severity_score"]) + \
+            [t for t in mb.sort_values("error_count", ascending=False)["time_bucket"] if t not in anom_ts]
 
         def _fmt(t: pd.Timestamp) -> str:
             if t in anom_ts:
-                return f"⚠ {t:%d %b %Y %H:%M} · anomaly · severity {anom_ts[t]['severity_score']:.1f}"
+                return f"{t:%d %b %H:%M} · anomaly {anom_ts[t]['severity_score']:.0f}"
             n = int(mb.loc[mb["time_bucket"] == t, "error_count"].iloc[0])
-            return f"{t:%d %b %Y %H:%M} · {n} errors"
+            return f"{t:%d %b %H:%M} · {n} errors"
 
-        pc1, pc2 = st.columns([2, 3])
-        with pc1:
-            chosen = st.selectbox("Inspect a 5-minute window", opts, format_func=_fmt, key=f"win_{ds}")
-        with pc2:
-            st.markdown('<div class="lp-muted" style="padding-top:34px">Pick a window here, or click a bar on the chart, '
-                        'to see the raw logs behind it.</div>', unsafe_allow_html=True)
-        picked = picked if picked is not None else chosen
-        if picked is not None:
+        d1, d2 = st.columns([1, 2.2], gap="large")
+        with d1:
+            picked = st.selectbox("Window", opts, format_func=_fmt, key=f"win_{ds}")
             win = logs[logs["bucket"] == picked]
-            c1, c2 = st.columns([1, 2.4])
-            with c1:
-                st.markdown(
-                    f'<div class="lp-card"><div class="lp-muted">Window drill-down</div>'
-                    f'<div style="font-size:18px;font-weight:700;margin:6px 0;color:{C["text"]}">{picked:%Y-%m-%d %H:%M}</div>'
-                    f'<div class="lp-muted">{len(win):,} logs · {int(win["is_error"].sum()):,} errors · '
-                    f'{win["service"].nunique()} services</div><div class="lp-muted" style="margin-top:6px">'
-                    f'<span class="lp-dot" style="background:{C["red"]}"></span> errors &nbsp;'
-                    f'<span class="lp-dot" style="background:rgba(56,189,248,0.6)"></span> ok · top services</div></div>',
-                    unsafe_allow_html=True,
+            st.markdown(
+                f'<div class="lp-kv"><div><div class="l">Logs</div><div class="v">{len(win):,}</div></div>'
+                f'<div><div class="l">Errors</div><div class="v">{int(win["is_error"].sum()):,}</div></div>'
+                f'<div><div class="l">Services</div><div class="v">{win["service"].nunique()}</div></div></div>',
+                unsafe_allow_html=True,
+            )
+            if not win.empty:
+                sv = win.groupby("service")["is_error"].agg(["count", "sum"]).sort_values(["sum", "count"], ascending=False).head(6)
+                rows = "".join(
+                    f'<div class="lp-row"><span class="n" title="{esc(s)}">{esc(s)}</span>'
+                    f'<span class="m">{int(r["count"]):,}</span>'
+                    f'<span class="k" style="color:{C["red"] if r["sum"] else C["faint"]}">{int(r["sum"])} err</span></div>'
+                    for s, r in sv.iterrows()
                 )
-                if not win.empty:
-                    sv = win.groupby("service")["is_error"].agg(["count", "sum"]).sort_values(["sum", "count"]).tail(6)
-                    sv.index = [i if len(i) <= 22 else "…" + i[-21:] for i in sv.index]
-                    f2 = go.Figure()
-                    f2.add_trace(go.Bar(y=sv.index, x=sv["count"] - sv["sum"], orientation="h", name="ok",
-                                        marker_color="rgba(56,189,248,0.45)", hovertemplate="%{y}<br>%{x} ok<extra></extra>"))
-                    f2.add_trace(go.Bar(y=sv.index, x=sv["sum"], orientation="h", name="errors",
-                                        marker_color=C["red"], hovertemplate="%{y}<br>%{x} errors<extra></extra>"))
-                    st.plotly_chart(base_layout(f2, height=230, barmode="stack", showlegend=False, margin=dict(l=8, r=8, t=10, b=8),
-                                                yaxis=dict(tickfont=dict(size=10, family="JetBrains Mono")),
-                                                xaxis=dict(gridcolor="rgba(148,163,184,0.08)")),
-                                    width="stretch", config={"displayModeBar": False})
-            with c2:
-                show = win.sort_values(["is_error", "ts"], ascending=[False, True]).head(200)
-                st.dataframe(show[["timestamp", "service", "level", "raw_message"]], width="stretch", height=300,
-                             hide_index=True)
+                st.markdown(f'<div class="lp-rows" style="margin-top:16px">{rows}</div>', unsafe_allow_html=True)
+        with d2:
+            show = win.sort_values(["is_error", "ts"], ascending=[False, True]).head(200)
+            st.dataframe(show[["timestamp", "service", "level", "raw_message"]], width="stretch", height=330,
+                         hide_index=True)
 
-    section("Early warning signals", f"{len(anoms)} window(s) at severity ≥ {min_sev}, most severe first")
+    heading("Early warning signals", f"{len(anoms)} windows, most severe first")
     if not anoms:
-        banner("No anomaly windows at this severity threshold. Lower the slider in the sidebar to see more.", "info")
+        note("No anomaly windows at this severity. Lower the severity filter to see more.")
     for a in anoms:
-        band, bc = severity_band(a["severity_score"])
-        svcs = ", ".join(a.get("affected_services") or []) or "—"
-        with st.expander(f"{band} · {a['time_bucket']} · {svcs} · severity {a['severity_score']:.1f}"):
-            c1, c2, c3 = st.columns([1, 1, 2])
-            c1.markdown(kpi("Severity", f"{a['severity_score']:.1f}", band, bc), unsafe_allow_html=True)
-            c2.markdown(kpi("Window", pd.to_datetime(a["time_bucket"]).strftime("%H:%M"),
-                            pd.to_datetime(a["time_bucket"]).strftime("%d %b %Y"), C["accent"]), unsafe_allow_html=True)
-            c3.markdown(kpi("Affected services", svcs, esc(a.get("anomaly_id", "")), C["orange"], small=True),
-                        unsafe_allow_html=True)
-            st.markdown(f'<div class="lp-muted" style="margin:12px 0 4px">{esc(a.get("reason", ""))}</div>',
-                        unsafe_allow_html=True)
+        band, _ = severity_band(a["severity_score"])
+        svcs = ", ".join(a.get("affected_services") or []) or "unattributed"
+        t = pd.to_datetime(a["time_bucket"])
+        with st.expander(f"**{a['severity_score']:.1f}** {band}  ·  {t:%d %b %Y %H:%M}  ·  {svcs}"):
+            st.markdown(f'<div class="lp-muted">{esc(a.get("reason", ""))}</div>', unsafe_allow_html=True)
             logs_html = "".join(f'<div class="lp-log">{esc(l)}</div>' for l in a.get("evidence_logs") or [])
-            st.markdown(logs_html or '<div class="lp-muted">No evidence snippets attached.</div>', unsafe_allow_html=True)
+            st.markdown(logs_html or '<div class="lp-note">No evidence snippets attached.</div>', unsafe_allow_html=True)
 
 # ---------------------------------------------------------------------------
-# Tab 2
+# Tab 2: prediction, root cause and remediation
 # ---------------------------------------------------------------------------
 with tab2:
-    section("Service health", "Red = root cause / severe · Yellow = erroring · Green = healthy")
     g = nx.DiGraph()
     for n in rca.get("nodes", []):
         g.add_node(n["id"])
     for e in rca.get("edges", []):
         g.add_edge(e["source"], e["target"])
     node_map = {n["id"]: n for n in rca.get("nodes", [])}
-    services = sorted(set(logs["service"].dropna().unique()) | set(node_map))
-    err_counts = logs[logs["is_error"] == 1]["service"].value_counts()
 
-    def health(svc: str) -> Tuple[str, str, int]:
-        n = node_map.get(svc, {})
-        ec = int(n.get("error_count", err_counts.get(svc, 0)) or 0)
-        if n.get("is_root_cause") or n.get("role") == "root_cause" or float(n.get("severity", 0)) >= 0.5:
-            return "CRITICAL", C["red"], ec
-        if ec > 0:
-            return "DEGRADED", C["yellow"], ec
-        return "HEALTHY", C["green"], ec
-
-    hs = sorted(((s, *health(s)) for s in services), key=lambda x: ({"CRITICAL": 0, "DEGRADED": 1, "HEALTHY": 2}[x[1]], -x[3]))
-    ncol = 4
-    for i in range(0, len(hs), ncol):
-        cs = st.columns(ncol)
-        for col, (svc, state, colr, ec) in zip(cs, hs[i:i + ncol]):
-            role = ROLE_LABEL.get(node_map.get(svc, {}).get("role", ""), "")
-            col.markdown(
-                f'<div class="lp-svc" style="--sc:{colr}"><div class="name" title="{esc(svc)}">{esc(svc)}</div>'
-                f'<div class="meta"><span class="state">● {state}</span><span>{ec:,} errors{(" · " + role) if role else ""}</span></div></div>',
-                unsafe_allow_html=True,
-            )
-
-    section("Failure forecast", "From predictions.json (P2 predictor)")
-    if not pred:
-        banner("<b>predictions.json</b> isn't merged yet. Showing the latest observed error rate from "
-               "<code>metrics_5min.csv</code> instead of a forecast.")
-        last = metrics.tail(12)
-        prob = float(min(1.0, last["error_rate"].mean() * 10)) if not last.empty else 0.0
-        ttf = None
-        drivers = ["Fallback estimate: 10× trailing 12-bucket mean error rate (no trend model)."]
-    else:
-        prob = float(pred.get("failure_probability", 0.0))
-        ttf = pred.get("time_to_failure_minutes")
-        drivers = pred.get("drivers", [])
-    gc1, gc2, gc3 = st.columns([1.25, 1, 1.6])
-    with gc1:
+    f1, f2 = st.columns([1.15, 1], gap="large")
+    with f1:
+        heading("Failure forecast")
+        if not pred:
+            note("predictions.json is not merged yet. This is a rough estimate from the latest error rate, not a trend model.")
+            last = metrics.tail(12)
+            prob = float(min(1.0, last["error_rate"].mean() * 10)) if not last.empty else 0.0
+            ttf, slope = None, None
+            drivers = ["Estimate: 10× the mean error rate of the last 12 windows."]
+        else:
+            prob = float(pred.get("failure_probability", 0.0))
+            ttf = pred.get("time_to_failure_minutes")
+            slope = pred.get("trend_slope")
+            drivers = pred.get("drivers", [])
         gauge = go.Figure(go.Indicator(
             mode="gauge+number", value=prob * 100,
-            number=dict(suffix="%", font=dict(size=40, color=C["text"])),
-            title=dict(text="Failure probability", font=dict(size=13, color=C["muted"])),
+            number=dict(suffix="%", font=dict(size=34, color=C["ink"], family="IBM Plex Sans")),
+            title=dict(text="Failure probability", font=dict(size=12, color=C["muted"])),
             gauge=dict(
-                axis=dict(range=[0, 100], tickcolor=C["muted"], tickfont=dict(size=10)),
-                bar=dict(color=risk_c, thickness=0.28), bgcolor="rgba(0,0,0,0)", borderwidth=0,
-                steps=[dict(range=[0, 25], color="rgba(34,197,94,0.15)"), dict(range=[25, 50], color="rgba(234,179,8,0.15)"),
-                       dict(range=[50, 75], color="rgba(249,115,22,0.15)"), dict(range=[75, 100], color="rgba(239,68,68,0.18)")],
+                shape="bullet", axis=dict(range=[0, 100], tickfont=dict(size=10, color=C["faint"])),
+                bar=dict(color=risk_c, thickness=0.45), bgcolor=C["white"], borderwidth=0,
+                steps=[dict(range=[0, 25], color="#EEF3EF"), dict(range=[25, 50], color="#F6F1E6"),
+                       dict(range=[50, 75], color="#F6ECE6"), dict(range=[75, 100], color="#F4E5E3")],
             ),
+            domain=dict(x=[0.28, 1], y=[0, 1]),
         ))
-        st.plotly_chart(base_layout(gauge, height=250, margin=dict(l=20, r=20, t=40, b=0)), width="stretch",
+        st.plotly_chart(base_layout(gauge, height=110, margin=dict(l=4, r=12, t=8, b=8)), width="stretch",
                         config={"displayModeBar": False})
-    with gc2:
-        ttf_val = f"{ttf:.0f} min" if isinstance(ttf, (int, float)) else "Not projected"
-        ttf_sub = ("Projected until error trajectory crosses critical threshold" if isinstance(ttf, (int, float))
-                   else "Trajectory is stable or decelerating — no countdown")
-        st.markdown(kpi("Time to failure", ttf_val, ttf_sub, risk_c, small=not isinstance(ttf, (int, float))),
-                    unsafe_allow_html=True)
-        st.markdown('<div style="height:10px"></div>', unsafe_allow_html=True)
-        slope = (pred or {}).get("trend_slope")
-        st.markdown(kpi("Risk level", risk, f"trend slope {slope:+.6f}/bucket" if isinstance(slope, (int, float)) else "no trend model",
-                        risk_c), unsafe_allow_html=True)
-    with gc3:
-        st.markdown('<div class="lp-card" style="height:100%"><div class="lp-muted" style="margin-bottom:6px">Risk drivers</div>'
-                    + "".join(f'<div class="lp-drv">{esc(d)}</div>' for d in drivers) + "</div>", unsafe_allow_html=True)
+        ttf_txt = f"{ttf:.0f} min" if isinstance(ttf, (int, float)) else "Not projected"
+        st.markdown(
+            f'<div class="lp-kv">'
+            f'<div><div class="l">Time to failure</div><div class="v">{ttf_txt}</div></div>'
+            f'<div><div class="l">Risk level</div><div class="v" style="color:{risk_c}">{esc(risk.title())}</div></div>'
+            f'<div><div class="l">Trend slope</div><div class="v">{f"{slope:+.5f}" if isinstance(slope, (int, float)) else "—"}</div></div>'
+            f"</div>"
+            + ('' if isinstance(ttf, (int, float)) else
+               '<div class="lp-note" style="margin-top:8px">No countdown: the error trend is flat or falling.</div>')
+            + '<ul class="lp-list">' + "".join(f"<li>{esc(d)}</li>" for d in drivers) + "</ul>",
+            unsafe_allow_html=True,
+        )
 
-    section("Root cause evidence graph", "Hover a node or edge midpoint for lag & evidence · pick a service to inspect")
+    with f2:
+        services = sorted(set(logs["service"].dropna().unique()) | set(node_map))
+        err_counts = logs[logs["is_error"] == 1]["service"].value_counts()
+
+        def health(svc: str) -> Tuple[int, str, int]:
+            n = node_map.get(svc, {})
+            ec = int(n.get("error_count", err_counts.get(svc, 0)) or 0)
+            if n.get("is_root_cause") or n.get("role") == "root_cause" or float(n.get("severity", 0)) >= 0.5:
+                return 0, C["red"], ec
+            if ec > 0:
+                return 1, C["amber"], ec
+            return 2, C["green"], ec
+
+        hs = sorted(((s, *health(s)) for s in services), key=lambda x: (x[1], -x[3]))
+        bad = [h for h in hs if h[1] < 2]
+        good = [h for h in hs if h[1] == 2]
+        heading("Service health", f"{len(bad)} of {len(hs)} services with errors")
+        rows = "".join(
+            f'<div class="lp-row">{dot(col)}<span class="n" title="{esc(s)}">{esc(s)}</span>'
+            f'<span class="m">{ROLE_LABEL.get(node_map.get(s, {}).get("role", ""), "")}</span>'
+            f'<span class="k">{ec:,} errors</span></div>'
+            for s, _, col, ec in bad
+        )
+        if good:
+            names = ", ".join(s for s, *_ in good)
+            rows += (f'<div class="lp-row">{dot(C["green"])}<span class="n" title="{esc(names)}" style="color:{C["muted"]}">'
+                     f'{len(good)} healthy: {esc(names)}</span></div>')
+        st.markdown(f'<div class="lp-rows">{rows}</div>', unsafe_allow_html=True)
+
+    heading("Root cause evidence graph", "hover nodes and edge midpoints for lag and evidence")
     if not rca_live:
-        banner("<b>rca_graph.json</b> isn't merged yet — nodes below are derived from per-service error counts in "
-               "<code>unified_logs.csv</code> (earliest failing service marked as suspect, no propagation edges).")
+        note("rca_graph.json is not merged yet. Nodes come from per-service error counts in unified_logs.csv, "
+             "with the earliest failing service marked as the suspect and no propagation edges.")
     nodes = rca.get("nodes", [])
     if not nodes:
-        banner("No erroring services to graph for this dataset.", "info")
+        note("No erroring services to graph for this dataset.")
     else:
         order = ["root_cause", "propagator", "victim", "service"]
         roles = {n["id"]: node_role(n, g) for n in nodes}
@@ -1012,8 +893,7 @@ with tab2:
         for xi, r in enumerate(used):
             ids = cols_by_role[r]
             for yi, nid in enumerate(ids):
-                y = (len(ids) - 1) / 2 - yi
-                pos[nid] = (float(xi) * 1.15, y * 1.25)
+                pos[nid] = (xi * 1.15, ((len(ids) - 1) / 2 - yi) * 1.25)
 
         fig = go.Figure()
         annotations = []
@@ -1031,13 +911,13 @@ with tab2:
             bx = (1 - t) ** 2 * x0 + 2 * (1 - t) * t * cx + t ** 2 * x1
             by = (1 - t) ** 2 * y0 + 2 * (1 - t) * t * cy + t ** 2 * y1
             w = float(e.get("weight", 1))
-            width = 1 + 4 * w / maxw
-            src_role = roles.get(e["source"], "service")
+            width = 0.8 + 2.4 * w / maxw
+            ecol = ROLE_COLOR[roles.get(e["source"], "service")]
             fig.add_trace(go.Scatter(x=bx, y=by, mode="lines", hoverinfo="skip", showlegend=False,
-                                     line=dict(color=ROLE_COLOR[src_role], width=width), opacity=0.35))
+                                     line=dict(color=ecol, width=width), opacity=0.4))
             annotations.append(dict(x=bx[-4], y=by[-4], ax=bx[-7], ay=by[-7], xref="x", yref="y", axref="x", ayref="y",
-                                    showarrow=True, arrowhead=3, arrowsize=1.1, arrowwidth=max(1.2, width * 0.6),
-                                    arrowcolor=ROLE_COLOR[src_role], opacity=0.85, text=""))
+                                    showarrow=True, arrowhead=2, arrowsize=1, arrowwidth=max(1.0, width * 0.6),
+                                    arrowcolor=ecol, opacity=0.7, text=""))
             mid_x.append(bx[15])
             mid_y.append(by[15])
             ev_txt = esc(str(e.get("evidence_snippet", "") or "")[:220])
@@ -1045,188 +925,159 @@ with tab2:
             lag = e.get("avg_lag_sec")
             mid_txt.append(
                 f"<b>{esc(e['source'])} → {esc(e['target'])}</b><br>{esc(e.get('relation', 'propagates_to'))} · weight {w:g}"
-                + (f"<br>avg lag {float(lag):.1f}s" if lag is not None else "")
-                + (f"<br><span style='color:#94a3b8'>{ev_txt}</span>" if ev_txt else "")
+                + (f"<br>average lag {float(lag):.1f}s" if lag is not None else "")
+                + (f"<br><span style='color:{C['muted']}'>{ev_txt}</span>" if ev_txt else "")
             )
         if mid_x:
             fig.add_trace(go.Scatter(x=mid_x, y=mid_y, mode="markers", showlegend=False,
-                                     marker=dict(size=7, color="#0f172a", line=dict(color="rgba(148,163,184,0.7)", width=1)),
+                                     marker=dict(size=6, color=C["white"], line=dict(color=C["faint"], width=1)),
                                      hovertext=mid_txt, hoverinfo="text"))
 
         maxe = max([n.get("error_count", 0) for n in nodes] or [1]) or 1
         for r in used:
             ids = cols_by_role[r]
-            ns = [node_map.get(i) or next(n for n in nodes if n["id"] == i) for i in ids]
+            ns = [node_map[i] for i in ids]
             fig.add_trace(go.Scatter(
                 x=[pos[i][0] for i in ids], y=[pos[i][1] for i in ids], mode="markers", name=ROLE_LABEL[r],
-                marker=dict(size=[22 + 34 * np.sqrt(n.get("error_count", 0) / maxe) for n in ns], color=ROLE_COLOR[r],
-                            line=dict(color="rgba(255,255,255,0.85)", width=2), opacity=0.95),
-                customdata=ids,
+                marker=dict(size=[18 + 26 * np.sqrt(n.get("error_count", 0) / maxe) for n in ns], color=ROLE_COLOR[r],
+                            line=dict(color=C["white"], width=2)),
                 hovertext=[
-                    f"<b>{esc(n['id'])}</b><br>{ROLE_LABEL[r]}<br>errors: {n.get('error_count', 0):,}"
-                    f"<br>severity: {float(n.get('severity', 0)):.2f}<br>first error: {esc(str(n.get('first_error_time', '—'))[:23])}"
-                    f"<br>out → {g.out_degree(n['id']) if n['id'] in g else 0} · in ← {g.in_degree(n['id']) if n['id'] in g else 0}"
+                    f"<b>{esc(n['id'])}</b><br>{ROLE_LABEL[r]} · {n.get('error_count', 0):,} errors"
+                    f"<br>severity {float(n.get('severity', 0)):.2f}<br>first error {esc(str(n.get('first_error_time', '—'))[:19])}"
                     for n in ns
                 ],
                 hoverinfo="text",
             ))
         xs = [p[0] for p in pos.values()]
         ys = [p[1] for p in pos.values()]
-        base_layout(fig, height=max(400, 125 * max(len(v) for v in cols_by_role.values()) + 120),
-                    annotations=annotations, dragmode="pan",
-                    xaxis=dict(visible=False, range=[min(xs) - 0.6, max(xs) + 0.6]),
-                    yaxis=dict(visible=False, range=[min(ys) - 0.9, max(ys) + 0.7]))
-        # Column headers, then node labels as boxed annotations so they stay legible over edges.
         for xi, r in enumerate(used):
-            fig.add_annotation(x=xi * 1.15, y=max(ys) + 0.62, text=f"<b>{ROLE_LABEL[r].upper()}</b>", showarrow=False,
-                               font=dict(size=11, color=ROLE_COLOR[r]))
+            annotations.append(dict(x=xi * 1.15, y=max(ys) + 0.62, text=ROLE_LABEL[r].upper(), showarrow=False,
+                                    font=dict(size=11, color=C["muted"])))
         for nid, (x, y) in pos.items():
             short = nid if len(nid) <= 30 else "…" + nid[-29:]
-            fig.add_annotation(x=x, y=y, yshift=-34, text=short, showarrow=False,
-                               font=dict(size=11, color=C["text"], family="JetBrains Mono, monospace"),
-                               bgcolor="rgba(10,14,23,0.88)", bordercolor=C["border"], borderwidth=1, borderpad=3)
+            annotations.append(dict(x=x, y=y, yshift=-30, text=short, showarrow=False,
+                                    font=dict(size=11, color=C["ink"], family="IBM Plex Mono, monospace"),
+                                    bgcolor="rgba(245,244,240,0.92)"))
+        base_layout(fig, height=max(380, 120 * max(len(v) for v in cols_by_role.values()) + 110),
+                    annotations=annotations, dragmode="pan",
+                    xaxis=dict(visible=False, range=[min(xs) - 0.6, max(xs) + 0.6]),
+                    yaxis=dict(visible=False, range=[min(ys) - 0.9, max(ys) + 0.75]))
 
-        gcol, dcol = st.columns([2.3, 1])
+        gcol, dcol = st.columns([2.3, 1], gap="large")
         with gcol:
             if not rca.get("edges"):
-                st.markdown('<div class="lp-muted">No propagation edges were detected for this dataset — '
-                            'the services below failed independently, earliest failure marked as root cause.</div>',
-                            unsafe_allow_html=True)
-            gev = st.plotly_chart(fig, width="stretch", key=f"rca_{ds}", on_select="rerun", selection_mode="points",
-                                  config={"displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2d"]})
-        sel = None
-        try:
-            for p in (gev.selection.points if gev else []):
-                if isinstance(p.get("customdata"), str) and p["customdata"] in node_map:
-                    sel = p["customdata"]
-                    break
-        except Exception:
-            sel = None
-        default_sel = (rca.get("root_cause_services") or [nodes[0]["id"]])[0]
-        node_ids = [default_sel] + [n["id"] for n in nodes if n["id"] != default_sel]
+                note("No propagation edges were found for this dataset: these services failed independently.")
+            st.plotly_chart(fig, width="stretch", key=f"rca_{ds}",
+                            config={"displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2d"]})
         with dcol:
-            pick = st.selectbox("Inspect service", node_ids, key=f"node_{ds}",
-                                format_func=lambda i: f"{ROLE_LABEL[roles.get(i, 'service')]} · {i}")
-        sel = sel or pick
-        n = node_map.get(sel, {})
-        r = roles.get(sel, "service")
-        with dcol:
-            ins = [e for e in rca.get("edges", []) if e["target"] == sel]
-            outs = [e for e in rca.get("edges", []) if e["source"] == sel]
-            evs = [e for e in rca.get("timeline_events", []) if e.get("service") == sel][:4]
+            default_sel = (rca.get("root_cause_services") or [nodes[0]["id"]])[0]
+            node_ids = [default_sel] + [n["id"] for n in nodes if n["id"] != default_sel]
+            sel = st.selectbox("Inspect service", node_ids, key=f"node_{ds}",
+                               format_func=lambda i: f"{i}  ({ROLE_LABEL[roles.get(i, 'service')].lower()})")
+            n = node_map.get(sel, {})
+            r = roles.get(sel, "service")
+            ins = [e["source"] for e in rca.get("edges", []) if e["target"] == sel]
+            outs = [e["target"] for e in rca.get("edges", []) if e["source"] == sel]
+            evs = [e for e in rca.get("timeline_events", []) if e.get("service") == sel][:3]
             st.markdown(
-                f'<div class="lp-card" style="border-top:3px solid {ROLE_COLOR[r]}">'
-                f'<div class="lp-muted">Selected service</div>'
-                f'<div style="font-family:JetBrains Mono,monospace;font-weight:600;margin:4px 0 10px;word-break:break-all">{esc(sel)}</div>'
-                f'<span class="lp-chip" style="color:{ROLE_COLOR[r]};border-color:{ROLE_COLOR[r]}66">{ROLE_LABEL[r]}</span>'
-                f'<div class="lp-muted" style="margin-top:12px">Errors <b style="color:{C["text"]}">{n.get("error_count", 0):,}</b> · '
-                f'Severity <b style="color:{C["text"]}">{float(n.get("severity", 0)):.2f}</b></div>'
-                f'<div class="lp-muted">First error <b style="color:{C["text"]}">{esc(str(n.get("first_error_time", "—"))[:19])}</b></div>'
-                f'<div class="lp-muted" style="margin-top:12px">Upstream ({len(ins)})</div>'
-                + ("".join(f'<span class="lp-tag" title="{esc(e["source"])}">{esc(e["source"])}</span>' for e in ins) or '<span class="lp-muted">none</span>')
-                + f'<div class="lp-muted" style="margin-top:8px">Downstream ({len(outs)})</div>'
-                + ("".join(f'<span class="lp-tag" title="{esc(e["target"])}">{esc(e["target"])}</span>' for e in outs) or '<span class="lp-muted">none</span>')
-                + '<div class="lp-muted" style="margin-top:10px">First events</div>'
-                + "".join(f'<div class="lp-log" style="--lc:{C["red"] if ev.get("severity") in ("ERROR", "FATAL") else C["accent"]}">'
-                          f'{esc(str(ev.get("timestamp", ""))[:19])} · {esc(str(ev.get("event", ""))[:180])}</div>' for ev in evs)
-                + "</div>",
+                f'<div style="margin-top:6px">{dot(ROLE_COLOR[r])}<span style="font-weight:600">{ROLE_LABEL[r]}</span></div>'
+                f'<div class="lp-kv" style="gap:24px"><div><div class="l">Errors</div><div class="v">{n.get("error_count", 0):,}</div></div>'
+                f'<div><div class="l">Severity</div><div class="v">{float(n.get("severity", 0)):.2f}</div></div></div>'
+                f'<div class="lp-muted" style="margin-top:12px">First error {esc(str(n.get("first_error_time", "—"))[:19])}</div>'
+                f'<div class="lp-muted" style="margin-top:8px"><b>Upstream:</b> {esc(", ".join(ins) or "none")}</div>'
+                f'<div class="lp-muted" style="margin-top:4px"><b>Downstream:</b> {esc(", ".join(outs) or "none")}</div>'
+                + "".join(f'<div class="lp-log">{esc(str(ev.get("timestamp", ""))[:19])}  {esc(str(ev.get("event", ""))[:160])}</div>'
+                          for ev in evs),
                 unsafe_allow_html=True,
             )
 
         tl = rca.get("timeline_events", [])
         if tl:
-            with st.expander(f"Incident timeline · {len(tl)} correlated events", expanded=False):
+            with st.expander(f"Incident timeline ({len(tl)} correlated events)"):
                 td = pd.DataFrame(tl)
                 td["t"] = pd.to_datetime(td["timestamp"], errors="coerce", format="mixed")
-                td["sev"] = td.get("severity", pd.Series(["INFO"] * len(td))).fillna("INFO")
-                sev_c = {"FATAL": C["red"], "ERROR": C["orange"], "WARNING": C["yellow"], "INFO": C["accent"]}
+                td["sev"] = td["severity"].fillna("INFO") if "severity" in td else "INFO"
+                sev_c = {"FATAL": C["red"], "ERROR": C["red"], "WARNING": C["amber"], "INFO": C["grey"]}
                 ft = go.Figure()
                 for sv, grp in td.groupby("sev"):
                     ft.add_trace(go.Scatter(
                         x=grp["t"], y=grp["service"], mode="markers", name=sv,
-                        marker=dict(size=11, color=sev_c.get(sv, C["muted"]), symbol="circle",
-                                    line=dict(color="white", width=0.8)),
+                        marker=dict(size=9, color=sev_c.get(sv, C["grey"]), line=dict(color=C["white"], width=1)),
                         hovertext=[esc(x)[:160] for x in grp["event"]], hovertemplate="%{x}<br>%{hovertext}<extra></extra>",
                     ))
-                base_layout(ft, height=80 + 45 * td["service"].nunique(),
-                            yaxis=dict(gridcolor="rgba(148,163,184,0.08)"), xaxis=dict(gridcolor="rgba(148,163,184,0.06)"))
+                base_layout(ft, height=80 + 42 * td["service"].nunique(),
+                            yaxis=dict(gridcolor=C["line_soft"], tickfont=dict(family="IBM Plex Mono", size=11)),
+                            xaxis=dict(gridcolor=C["line_soft"]))
                 st.plotly_chart(ft, width="stretch", config={"displaylogo": False})
 
-    section("AI Advisor · Why & what next", "From advisor_report.json (P4 LangGraph agents)")
+    heading("AI advisor: why it is happening and what to do next")
     adv_raw = data["advisor"]
     report = adv_raw.get(ds) if isinstance(adv_raw, dict) else None
     if report:
+        why_html = esc(report.get("why_happening", ""))
         src = "P4 multi-agent advisor"
     else:
-        banner("<b>advisor_report.json</b> isn't merged yet — showing a rule-based advisor built from the RCA graph, "
-               "anomalies and forecast. It will be replaced automatically once P4 lands.")
         report = heuristic_advisor(ds_label, pred, rca, anoms_all)
-        src = "Heuristic fallback"
+        why_html = report["why_happening"]  # built from escaped parts
+        src = "rule-based fallback until advisor_report.json is merged"
     conf = float(report.get("confidence", 0) or 0)
+    note(f"Source: {esc(src)} · overall confidence {conf * 100:.0f}%")
     st.markdown(
-        f'<div class="lp-why"><div class="k">Executive summary · {esc(src)} · confidence {conf * 100:.0f}%</div>'
-        f'<div style="margin:6px 0 14px;font-size:1rem;font-weight:600">{esc(report.get("summary", ""))}</div>'
-        f'<div class="k">Why is this happening?</div><div style="margin-top:6px;color:#cbd5e1">'
-        f'{report.get("why_happening", "") if src == "Heuristic fallback" else esc(report.get("why_happening", ""))}</div></div>',
+        f'<div class="lp-summary">{esc(report.get("summary", ""))}</div><div class="lp-why">{why_html}</div>',
         unsafe_allow_html=True,
     )
-    st.markdown('<div style="height:14px"></div>', unsafe_allow_html=True)
-    prio_c = {"P1": C["red"], "P2": C["orange"], "P3": C["accent"]}
-    for i, a in enumerate(normalize_actions(report), 1):
-        pc = prio_c.get(str(a["priority"]), C["accent"])
-        st.markdown(
-            f'<div class="lp-action"><div class="rank">{i}</div><div class="body">'
-            f'<div class="title">{esc(a["action"])}</div><div class="meta">'
-            f'<span><span class="lp-chip" style="color:{pc};border-color:{pc}66;padding:2px 8px">{esc(a["priority"])}</span></span>'
-            f'<span>Confidence <b style="color:{C["text"]}">{a["confidence"] * 100:.0f}%</b>'
-            f'<span class="lp-bar"><i style="width:{max(0, min(100, a["confidence"] * 100)):.0f}%"></i></span></span>'
-            f'<span>Expected recovery <b style="color:{C["text"]}">{esc(a["expected_recovery"])}</b></span>'
-            f"</div></div></div>",
-            unsafe_allow_html=True,
+    acts = normalize_actions(report)
+    st.markdown(
+        '<div style="margin-top:18px;border-top:1px solid ' + C["line"] + '">'
+        + "".join(
+            f'<div class="lp-act"><div class="i">{i}</div><div><div class="t">{esc(a["action"])}</div>'
+            f'<div class="m">{esc(a["priority"])} · {a["confidence"] * 100:.0f}% confidence · '
+            f'expected recovery {esc(a["expected_recovery"])}</div></div></div>'
+            for i, a in enumerate(acts, 1)
         )
+        + "</div>",
+        unsafe_allow_html=True,
+    )
 
 # ---------------------------------------------------------------------------
-# Tab 3
+# Tab 3: natural-language Q&A
 # ---------------------------------------------------------------------------
 with tab3:
     hist_key = f"chat_{ds}"
     st.session_state.setdefault(hist_key, [])
-    agent_live = p4_agents is not None and hasattr(p4_agents, "ask_logs")
-    section("What's with your logs?",
-            "Answered by p4_agents.ask_logs" if agent_live else "p4_agents not merged — answering with local pandas search")
+    heading("What's with your logs?",
+            "answered by p4_agents" if agents_ready else "answered by local search until p4_agents is merged")
 
     quick = ["What's with your logs?", "Which service is the root cause?", "How much time until failure?"]
-    qc = st.columns(len(quick) + 1)
+    qc = st.columns([1, 1, 1, 0.6])
     pending = None
     for col, q in zip(qc, quick):
         if col.button(q, key=f"q_{ds}_{q}", width="stretch"):
             pending = q
-    if qc[-1].button("Clear chat", key=f"clear_{ds}", width="stretch"):
+    if qc[-1].button("Clear", key=f"clear_{ds}", width="stretch"):
         st.session_state[hist_key] = []
         st.rerun()
 
-    # History renders above the input box, like a normal chat client.
     chat_box = st.container()
     example = "ciod socket errors" if ds == "bgl" else "instance spawn errors"
-    typed = st.chat_input(f"Ask about {ds_label} logs — e.g. '{example}' or 'what happened to {at_risk}'")
+    typed = st.chat_input(f"Ask about {ds_label} logs, e.g. '{example}' or 'what happened to {at_risk}'")
     question = typed or pending
 
     if not st.session_state[hist_key] and not question:
         chat_box.markdown(
-            f'<div class="lp-card" style="text-align:center;padding:36px 20px;margin-top:10px">'
-            f'<div style="font-size:2rem">💬</div><div style="font-weight:700;margin-top:6px">Ask anything about the {esc(ds_label)} logs</div>'
-            f'<div class="lp-muted" style="margin-top:6px">Pick a quick prompt above or type a question below. '
-            f'Keywords like a service name, an error phrase or an instance id search all {len(logs):,} log lines.</div></div>',
+            f'<div class="lp-note" style="padding:28px 0">No questions yet. Pick a prompt above or type below. '
+            f'Service names, error phrases and instance ids are searched across all {len(logs):,} {esc(ds_label)} log lines.</div>',
             unsafe_allow_html=True,
         )
 
     if question:
         st.session_state[hist_key].append({"role": "user", "content": question})
-        with st.spinner("Analyzing logs…"):
+        with st.spinner("Searching logs…"):
             st.session_state[hist_key].append(ask(question, ds, ds_label, data, logs, anoms_all, rca))
 
     for msg in st.session_state[hist_key]:
-        with chat_box.chat_message(msg["role"], avatar="🧑‍💻" if msg["role"] == "user" else "⚡"):
+        avatar = ":material/person:" if msg["role"] == "user" else ":material/insights:"
+        with chat_box.chat_message(msg["role"], avatar=avatar):
             st.markdown(msg["content"])
             if msg.get("table"):
                 st.dataframe(pd.DataFrame(msg["table"]), width="stretch", hide_index=True,
@@ -1234,9 +1085,16 @@ with tab3:
             if msg.get("source"):
                 st.caption(msg["source"])
 
+# ---------------------------------------------------------------------------
+# Footer: data provenance
+# ---------------------------------------------------------------------------
+src_bits = [
+    f'{name} <span class="{"ok" if os.path.exists(_abs(path)) else "fb"}">'
+    f'{"live" if os.path.exists(_abs(path)) else "fallback"}</span>'
+    for name, path in SOURCES
+]
+src_bits.append(f'agents <span class="{"ok" if agents_ready else "fb"}">{"live" if agents_ready else "fallback"}</span>')
 st.markdown(
-    f'<div class="lp-foot"><div>Data: <b>P1</b> ingest · <b>P2</b> detector &amp; predictor · <b>P3</b> RCA graph'
-    f' · <b>P4</b> advisor{"" if os.path.exists(_abs(ADVISOR_REPORT_PATH)) else " (fallback)"}</div>'
-    f'<div>LogPulse · Bosch Predictive Incident Intelligence · rendered {datetime.now():%H:%M:%S}</div></div>',
+    f'<div class="lp-foot"><div>Sources: {" · ".join(src_bits)}</div><div>LogPulse · P5 dashboard</div></div>',
     unsafe_allow_html=True,
 )
