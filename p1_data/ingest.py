@@ -251,7 +251,7 @@ def process_uploaded_log(
         if lbl_col is not None:
             labels = pd.to_numeric(lbl_col, errors="coerce").fillna(0).astype(int).clip(0, 1).tolist()
         else:
-            labels = list(is_errors)
+            labels = [0] * len(df_in)
 
         logs_df = pd.DataFrame(
             {
@@ -286,7 +286,7 @@ def process_uploaded_log(
                         "service": service,
                         "level": level,
                         "is_error": 1 if level in ERROR_LEVELS else 0,
-                        "label": 1 if level in ERROR_LEVELS else 0,
+                        "label": 0,
                         "raw_message": message.strip()[:MAX_MSG_LEN],
                     }
                 )
@@ -311,7 +311,7 @@ def process_uploaded_log(
                         "service": service,
                         "level": level,
                         "is_error": 1 if level in ERROR_LEVELS else 0,
-                        "label": 1 if level in ERROR_LEVELS else 0,
+                        "label": 0,
                         "raw_message": message.strip()[:MAX_MSG_LEN],
                     }
                 )
@@ -334,7 +334,7 @@ def process_uploaded_log(
                         "service": service,
                         "level": level,
                         "is_error": is_err,
-                        "label": is_err,
+                        "label": 0,
                         "raw_message": message.strip()[:MAX_MSG_LEN],
                     }
                 )
@@ -366,7 +366,7 @@ def process_uploaded_log(
                     "service": service,
                     "level": level,
                     "is_error": is_err,
-                    "label": is_err,
+                    "label": 0,
                     "raw_message": line[:MAX_MSG_LEN],
                 }
             )

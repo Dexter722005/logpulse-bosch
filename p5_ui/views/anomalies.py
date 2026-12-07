@@ -127,7 +127,7 @@ if trigger_replay and not ctx["metrics"].empty:
 K.h2("Model Validation Metrics (Precision / Recall / F1)",
      "Quantitative detection accuracy against ground-truth incident windows and false-alarm suppression.")
 m1, m2, m3, m4, m5 = st.columns(5)
-if eval_ds:
+if eval_ds and eval_ds.get("ground_truth_incident_windows", 0) > 0:
     m1.metric("Precision", f"{eval_ds.get('precision', 0.0):.2%}")
     m2.metric("Recall", f"{eval_ds.get('recall', 0.0):.2%}")
     m3.metric("F1-Score", f"{eval_ds.get('f1_score', 0.0):.2%}")
@@ -140,9 +140,10 @@ if eval_ds:
 else:
     m1.metric("Confirmed Anomalies", str(len(anoms_all)))
     m2.metric("Suppressed False-Positive Spikes", str(len(anoms_suppressed)))
-    m3.metric("Precision", "n/a")
-    m4.metric("Recall", "n/a")
-    m5.metric("F1-Score", "n/a")
+    m3.metric("Precision", "n/a (unlabeled)")
+    m4.metric("Recall", "n/a (unlabeled)")
+    m5.metric("F1-Score", "n/a (unlabeled)")
+    st.caption("Uploaded log has no ground-truth `label` column — Precision/Recall/F1 apply to labeled datasets (e.g., BGL, OpenStack, or CSVs with a `label` column).")
 
 # ---------------------------------------------------------------------------
 # Timeline / Severity Chart + Status Filter
