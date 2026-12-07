@@ -34,7 +34,8 @@ from shared.schemas import (  # noqa: E402
 )
 
 DATASETS = ("bgl", "openstack")
-DISPLAY_NAMES = {"bgl": "BGL", "openstack": "OpenStack"}
+DISPLAY_NAMES = {"bgl": "BGL", "openstack": "OpenStack", "custom_upload": "Custom Upload"}
+_CUSTOM_STORE: Dict[str, Dict[str, Any]] = {}
 
 # Fallback tuning (only used when upstream JSONs are absent)
 FALLBACK_Z_THRESHOLD = 3.0
@@ -47,12 +48,45 @@ def resolve(rel_path: str) -> Path:
     return REPO_ROOT / rel_path
 
 
-def normalize_dataset(dataset: str) -> str:
-    """Map any casing ("OpenStack", "BGL", " bgl ") to the canonical lowercase key."""
-    key = (dataset or "").strip().lower()
-    if key not in DATASETS:
-        raise ValueError(f"Unknown dataset {dataset!r}; expected one of {list(DATASETS)}")
+def register_custom_dataset(
+    dataset: str,
+    *,
+    logs_df: pd.DataFrame,
+    metrics_df: pd.DataFrame,
+    anomalies: Optional[List[Dict[str, Any]]] = None,
+    prediction: Optional[Dict[str, Any]] = None,
+    rca: Optional[Dict[str, Any]] = None,
+    report: Optional[Dict[str, Any]] = None,
+    display: Optional[str] = None,
+) -> str:
+    """Register an in-memory custom dataset so P4 workflow and Q&A work on uploads."""
+    key = (dataset or "custom_upload").strip().lower()
+    logs_copy = logs_df.copy()
+    if not logs_copy.empty:
+        logs_copy["dataset"] = key
+        logs_copy["raw_message"] = logs_copy["raw_message"].fillna("").astype(str)
+    metrics_copy = metrics_df.copy()
+    if not metrics_copy.empty:
+        metrics_copy["dataset"] = key
+    _CUSTOM_STORE[key] = {
+        "logs": logs_copy,
+        "metrics": metrics_copy,
+        "anomalies": anomalies,
+        "prediction": prediction,
+        "rca": rca,
+        "report": report,
+    }
+    if display:
+        DISPLAY_NAMES[key] = display
     return key
+
+
+def normalize_dataset(dataset: str) -> str:
+    """Map any casing ("OpenStack", "BGL", " bgl ", or registered custom) to canonical lowercase key."""
+    key = (dataset or "").strip().lower()
+    if key in DATASETS or key in _CUSTOM_STORE:
+        return key
+    raise ValueError(f"Unknown dataset {dataset!r}; expected one of {list(DATASETS) + list(_CUSTOM_STORE)}")
 
 
 def display_name(dataset: str) -> str:
@@ -96,11 +130,15 @@ def load_logs() -> pd.DataFrame:
 
 def metrics_for(dataset: str) -> pd.DataFrame:
     ds = normalize_dataset(dataset)
+    if ds in _CUSTOM_STORE:
+        return _CUSTOM_STORE[ds]["metrics"].sort_values("time_bucket").reset_index(drop=True)
     return load_metrics().loc[lambda d: d["dataset"] == ds].sort_values("time_bucket").reset_index(drop=True)
 
 
 def logs_for(dataset: str) -> pd.DataFrame:
     ds = normalize_dataset(dataset)
+    if ds in _CUSTOM_STORE:
+        return _CUSTOM_STORE[ds]["logs"]
     return load_logs().loc[lambda d: d["dataset"] == ds]
 
 
@@ -135,6 +173,8 @@ def format_log_citation(row: pd.Series, max_chars: int = 160) -> str:
 # ---------------------------------------------------------------------------
 def load_anomalies(dataset: str) -> Tuple[List[Dict[str, Any]], str]:
     ds = normalize_dataset(dataset)
+    if ds in _CUSTOM_STORE and isinstance(_CUSTOM_STORE[ds].get("anomalies"), list):
+        return _CUSTOM_STORE[ds]["anomalies"], "upload:in_memory"
     payload = _read_json(ANOMALIES_PATH)
     if isinstance(payload, list):
         records = [r for r in payload if isinstance(r, dict) and str(r.get("dataset", "")).lower() == ds]
@@ -181,6 +221,8 @@ def _fallback_anomalies(ds: str) -> List[Dict[str, Any]]:
 # ---------------------------------------------------------------------------
 def load_prediction(dataset: str) -> Tuple[Dict[str, Any], str]:
     ds = normalize_dataset(dataset)
+    if ds in _CUSTOM_STORE and isinstance(_CUSTOM_STORE[ds].get("prediction"), dict):
+        return _CUSTOM_STORE[ds]["prediction"], "upload:in_memory"
     payload = _lower_keys(_read_json(PREDICTIONS_PATH))
     if isinstance(payload, dict) and isinstance(payload.get(ds), dict):
         return payload[ds], Path(PREDICTIONS_PATH).name
@@ -208,6 +250,8 @@ def _fallback_prediction(ds: str) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 def load_rca(dataset: str) -> Tuple[Dict[str, Any], str]:
     ds = normalize_dataset(dataset)
+    if ds in _CUSTOM_STORE and isinstance(_CUSTOM_STORE[ds].get("rca"), dict):
+        return _CUSTOM_STORE[ds]["rca"], "upload:in_memory"
     payload = _lower_keys(_read_json(RCA_GRAPH_PATH))
     if isinstance(payload, dict) and isinstance(payload.get(ds), dict):
         return payload[ds], Path(RCA_GRAPH_PATH).name
@@ -251,7 +295,11 @@ def _fallback_rca(ds: str) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 def load_advisor_reports() -> Dict[str, Any]:
     payload = _lower_keys(_read_json(ADVISOR_REPORT_PATH))
-    return payload if isinstance(payload, dict) else {}
+    out = dict(payload) if isinstance(payload, dict) else {}
+    for k, v in _CUSTOM_STORE.items():
+        if isinstance(v.get("report"), dict):
+            out[k] = v["report"]
+    return out
 
 
 def write_advisor_reports(reports: Dict[str, Any]) -> Path:

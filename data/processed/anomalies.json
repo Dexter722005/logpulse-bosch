@@ -12,7 +12,8 @@
       "ciod: Error loading /p/gb2/stella/RAPTOR/65641/raptor: invalid or missing program image, No such file or directory",
       "ciod: Error loading /p/gb2/stella/RAPTOR/65640/raptor: invalid or missing program image, No such file or directory",
       "generating core.257"
-    ]
+    ],
+    "status": "Confirmed Anomaly"
   },
   {
     "anomaly_id": "anom_bgl_002",
@@ -27,7 +28,8 @@
       "ciod: LOGIN chdir(/p/gb2/draeger/benchmark/dat32k_060205) failed: No such file or directory",
       "ciod: failed to read message prefix on control stream (CioStream socket to 172.16.96.116:33399",
       "ciod: failed to read message prefix on control stream (CioStream socket to 172.16.96.116:33569"
-    ]
+    ],
+    "status": "Confirmed Anomaly"
   },
   {
     "anomaly_id": "anom_bgl_003",
@@ -42,7 +44,8 @@
       "ciod: LOGIN chdir(/p/gb2/draeger/benchmark/dat32k_060205) failed: No such file or directory",
       "ciod: failed to read message prefix on control stream (CioStream socket to 172.16.96.116:33930",
       "ciod: failed to read message prefix on control stream (CioStream socket to 172.16.96.116:34100"
-    ]
+    ],
+    "status": "Confirmed Anomaly"
   },
   {
     "anomaly_id": "anom_bgl_004",
@@ -57,7 +60,8 @@
       "ciod: LOGIN chdir(/p/gb2/glosli) failed: No such file or directory",
       "ciod: failed to read message prefix on control stream (CioStream socket to 172.16.96.116:35793",
       "ciod: failed to read message prefix on control stream (CioStream socket to 172.16.96.116:35662"
-    ]
+    ],
+    "status": "Confirmed Anomaly"
   },
   {
     "anomaly_id": "anom_bgl_005",
@@ -72,7 +76,8 @@
       "ciod: LOGIN chdir(/p/gb2/glosli) failed: No such file or directory",
       "ciod: failed to read message prefix on control stream (CioStream socket to 172.16.96.116:36833",
       "ciod: failed to read message prefix on control stream (CioStream socket to 172.16.96.116:36834"
-    ]
+    ],
+    "status": "Confirmed Anomaly"
   },
   {
     "anomaly_id": "anom_bgl_006",
@@ -87,7 +92,8 @@
       "ciod: Error loading /home/streitz/src/ddcMD1.1.11/bin/ddcMDbglV: invalid or missing program image, No such file or directory",
       "ciod: Error loading /home/streitz/src/ddcMD1.1.11/bin/ddcMDbglV: invalid or missing program image, No such file or directory",
       "ciod: Error loading /home/streitz/src/ddcMD1.1.11/bin/ddcMDbglV: invalid or missing program image, No such file or directory"
-    ]
+    ],
+    "status": "Confirmed Anomaly"
   },
   {
     "anomaly_id": "anom_bgl_007",
@@ -102,7 +108,8 @@
       "ciod: Error loading /home/streitz/src/ddcMD1.1.11/bin/ddcMDbglV: invalid or missing program image, No such file or directory",
       "ciod: Error loading /home/streitz/src/ddcMD1.1.11/bin/ddcMDbglV: invalid or missing program image, No such file or directory",
       "ciod: Error loading /home/streitz/src/ddcMD1.1.11/bin/ddcMDbglV: invalid or missing program image, No such file or directory"
-    ]
+    ],
+    "status": "Confirmed Anomaly"
   },
   {
     "anomaly_id": "anom_bgl_008",
@@ -117,7 +124,8 @@
       "data TLB error interrupt",
       "generating core.2682",
       "generating core.2808"
-    ]
+    ],
+    "status": "Confirmed Anomaly"
   },
   {
     "anomaly_id": "anom_bgl_009",
@@ -132,7 +140,8 @@
       "data TLB error interrupt",
       "generating core.1285",
       "generating core.1286"
-    ]
+    ],
+    "status": "Confirmed Anomaly"
   },
   {
     "anomaly_id": "anom_bgl_010",
@@ -147,7 +156,8 @@
       "data TLB error interrupt",
       "generating core.2682",
       "generating core.2808"
-    ]
+    ],
+    "status": "Confirmed Anomaly"
   },
   {
     "anomaly_id": "anom_bgl_011",
@@ -162,7 +172,8 @@
       "data TLB error interrupt",
       "instruction address: 0x0000df30",
       "generating core.332"
-    ]
+    ],
+    "status": "Confirmed Anomaly"
   },
   {
     "anomaly_id": "anom_bgl_012",
@@ -177,7 +188,57 @@
       "data TLB error interrupt",
       "generating core.2682",
       "generating core.2808"
-    ]
+    ],
+    "status": "Confirmed Anomaly"
+  },
+  {
+    "anomaly_id": "supp_bgl_001",
+    "dataset": "bgl",
+    "time_bucket": "2005-06-03 15:45:00",
+    "severity_score": 0.0,
+    "affected_services": [
+      "RAS.KERNEL",
+      "RAS.LINKCARD"
+    ],
+    "reason": "Traffic volume surged to 1,582 logs (volume Z-score=937.00 > 1.8), but error_count=0 (0.00% error rate, within normal baseline) \u2014 alerting suppressed to avoid a false positive.",
+    "evidence_logs": [
+      "instruction cache parity error corrected",
+      "MidplaneSwitchController performing bit sparing on R27-M1-L3-U18-C bit 3",
+      "instruction cache parity error corrected"
+    ],
+    "status": "Normal Traffic Spike (Suppressed)"
+  },
+  {
+    "anomaly_id": "supp_bgl_002",
+    "dataset": "bgl",
+    "time_bucket": "2005-06-04 16:15:00",
+    "severity_score": 0.0,
+    "affected_services": [
+      "RAS.KERNEL"
+    ],
+    "reason": "Traffic volume surged to 187 logs (volume Z-score=44.44 > 1.8), but error_count=0 (0.00% error rate, within normal baseline) \u2014 alerting suppressed to avoid a false positive.",
+    "evidence_logs": [
+      "7 ddr errors(s) detected and corrected on rank 0, symbol 15, bit 1",
+      "1 ddr errors(s) detected and corrected on rank 0, symbol 11, bit 2",
+      "8 ddr errors(s) detected and corrected on rank 0, symbol 35, bit 1"
+    ],
+    "status": "Normal Traffic Spike (Suppressed)"
+  },
+  {
+    "anomaly_id": "supp_bgl_003",
+    "dataset": "bgl",
+    "time_bucket": "2005-06-03 16:55:00",
+    "severity_score": 0.0,
+    "affected_services": [
+      "RAS.KERNEL"
+    ],
+    "reason": "Traffic volume surged to 3,984 logs (volume Z-score=12.29 > 1.8), but error_count=0 (0.00% error rate, within normal baseline) \u2014 alerting suppressed to avoid a false positive.",
+    "evidence_logs": [
+      "202 double-hummer alignment exceptions",
+      "222 double-hummer alignment exceptions",
+      "142 double-hummer alignment exceptions"
+    ],
+    "status": "Normal Traffic Spike (Suppressed)"
   },
   {
     "anomaly_id": "anom_openstack_001",
@@ -192,7 +253,8 @@
       "Error during ComputeManager._run_image_cache_manager_pass",
       "Traceback (most recent call last):",
       "File \"/usr/lib/python2.7/dist-packages/oslo_service/periodic_task.py\", line 220, in run_periodic_tasks"
-    ]
+    ],
+    "status": "Confirmed Anomaly"
   },
   {
     "anomaly_id": "anom_openstack_002",
@@ -207,6 +269,27 @@
       "Error during ComputeManager._run_image_cache_manager_pass",
       "Traceback (most recent call last):",
       "File \"/usr/lib/python2.7/dist-packages/oslo_service/periodic_task.py\", line 220, in run_periodic_tasks"
-    ]
+    ],
+    "status": "Confirmed Anomaly"
+  },
+  {
+    "anomaly_id": "supp_openstack_001",
+    "dataset": "openstack",
+    "time_bucket": "2017-05-14 19:40:00",
+    "severity_score": 0.0,
+    "affected_services": [
+      "nova.osapi_compute.wsgi.server",
+      "nova.virt.libvirt.imagecache",
+      "nova.compute.manager",
+      "nova.metadata.wsgi.server",
+      "nova.compute.claims"
+    ],
+    "reason": "Traffic volume surged to 660 logs (volume Z-score=539.00 > 1.8), but error_count=0 (0.00% error rate, within normal baseline) \u2014 alerting suppressed to avoid a false positive.",
+    "evidence_logs": [
+      "10.11.10.1 \"GET /v2/54fadb412c4e40cdbaed9335e4c35a9e/servers/detail HTTP/1.1\" status: 200 len: 1893 time: 0.4248340",
+      "image 0673dd71-34c5-4fbb-86c4-40623fbe45b4 at (/var/lib/nova/instances/_base/a489c868f0c37da93b76227c91bb03908ac0e742): checking",
+      "image 0673dd71-34c5-4fbb-86c4-40623fbe45b4 at (/var/lib/nova/instances/_base/a489c868f0c37da93b76227c91bb03908ac0e742): in use: on this node 1 local, 0 on other nodes sharing this instance storage"
+    ],
+    "status": "Normal Traffic Spike (Suppressed)"
   }
 ]

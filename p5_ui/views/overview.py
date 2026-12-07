@@ -1,10 +1,12 @@
 """01 · Overview: the incident brief for the selected dataset."""
 
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
 import core as K
 
+C = K.C
 ctx = K.context(st.session_state.get("dataset") or "OpenStack")
 anoms, pred, rca = ctx["anoms_all"], ctx["pred"], ctx["rca"]
 worst = max(anoms, key=lambda a: a["severity_score"]) if anoms else None
@@ -69,3 +71,105 @@ with right:
         with c2:
             st.page_link(path, label=title)
             st.markdown(f'<div class="muted" style="margin:-10px 0 8px">{K.esc(desc)}</div>', unsafe_allow_html=True)
+
+K.h2("1. Data Exploration & Schema (Milestone 1)",
+     "Unified schema normalization, parsed telemetry coverage, top failing services, and severity distribution.")
+logs = ctx["logs"]
+metrics = ctx["metrics"]
+
+with st.expander("1. Data Exploration & Schema (Milestone 1)", expanded=True):
+    k1, k2, k3, k4, k5 = st.columns(5)
+    t_start = str(logs["timestamp"].min())[:19] if not logs.empty else "—"
+    t_end = str(logs["timestamp"].max())[:19] if not logs.empty else "—"
+    k1.metric("Total Parsed Log Rows", f"{len(logs):,}")
+    k2.metric("Time Span (Start → End)", f"{t_start[:10]} → {t_end[:10]}" if not logs.empty else "—")
+    k3.metric("Active Services Count", f"{int(logs['service'].nunique()) if not logs.empty else 0}")
+    k4.metric("Total Error Events", f"{int(logs['is_error'].sum()) if not logs.empty else 0:,}")
+    k5.metric("5-Minute Telemetry Windows", f"{len(metrics):,}")
+    if not logs.empty:
+        st.caption(f"Full time span: `{t_start}` → `{t_end}`")
+
+    if not logs.empty:
+        sample_row = logs.loc[logs["is_error"] == 1].head(1)
+        if sample_row.empty:
+            sample_row = logs.head(1)
+        s = sample_row.iloc[0]
+
+        st.markdown("**Schema Normalization Preview (Raw → Structured Unified Schema)**")
+        p_raw, p_struct = st.columns([1.2, 1.3], gap="medium")
+        with p_raw:
+            st.caption("Raw Log Snippet (`raw_message`)")
+            st.code(str(s["raw_message"]), language="text")
+        with p_struct:
+            st.caption("Normalized Structured Fields (`unified_logs.csv`)")
+            st.json(
+                {
+                    "log_id": str(s.get("log_id", "")),
+                    "dataset": str(s["dataset"]),
+                    "timestamp": str(s["timestamp"]),
+                    "service": str(s["service"]),
+                    "level": str(s["level"]),
+                    "is_error": int(s["is_error"]),
+                    "label": int(s["label"]),
+                }
+            )
+
+        st.markdown("**First 25 Structured Log Rows**")
+        preview_cols = [c for c in ("log_id", "timestamp", "service", "level", "is_error", "label", "raw_message") if c in logs.columns]
+        st.dataframe(logs[preview_cols].head(25), width="stretch", height=260, hide_index=True)
+
+        c_svc, c_lvl = st.columns(2, gap="large")
+        with c_svc:
+            err_by_svc = (
+                logs.groupby("service", as_index=False)["is_error"]
+                .sum()
+                .rename(columns={"is_error": "error_count"})
+                .sort_values("error_count", ascending=False)
+                .head(10)
+            )
+            fig_svc = go.Figure(
+                go.Bar(
+                    x=err_by_svc["error_count"],
+                    y=err_by_svc["service"],
+                    orientation="h",
+                    marker_color=C["red"],
+                    hovertemplate="<b>%{y}</b><br>%{x:,} errors<extra></extra>",
+                )
+            )
+            K.base_layout(
+                fig_svc,
+                height=290,
+                title=dict(text="Top Services by Error Volume", font=dict(size=14, color=C["text"])),
+                yaxis=dict(autorange="reversed", tickfont=dict(family="IBM Plex Mono", size=11)),
+                xaxis=dict(title="error_count", gridcolor=C["line_soft"]),
+            )
+            st.plotly_chart(fig_svc, width="stretch", config={"displayModeBar": False}, key=f"eda_svc_{ctx['ds']}")
+
+        with c_lvl:
+            lvl_counts = logs["level"].value_counts().reset_index()
+            lvl_counts.columns = ["level", "count"]
+            lvl_colors = {
+                "FATAL": C["red"],
+                "CRITICAL": C["red"],
+                "SEVERE": C["red"],
+                "ERROR": C["red"],
+                "WARNING": C["amber"],
+                "WARN": C["amber"],
+                "INFO": C["accent"],
+            }
+            fig_lvl = go.Figure(
+                go.Bar(
+                    x=lvl_counts["level"],
+                    y=lvl_counts["count"],
+                    marker_color=[lvl_colors.get(str(lv).upper(), C["grey"]) for lv in lvl_counts["level"]],
+                    hovertemplate="<b>%{x}</b><br>%{y:,} logs<extra></extra>",
+                )
+            )
+            K.base_layout(
+                fig_lvl,
+                height=290,
+                title=dict(text="Log Severity Level Distribution", font=dict(size=14, color=C["text"])),
+                yaxis=dict(title="count", gridcolor=C["line_soft"]),
+                xaxis=dict(showgrid=False),
+            )
+            st.plotly_chart(fig_lvl, width="stretch", config={"displayModeBar": False}, key=f"eda_lvl_{ctx['ds']}")

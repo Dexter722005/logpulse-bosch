@@ -51,3 +51,32 @@ st.markdown(
         for i, a in enumerate(acts, 1)) + "</div>",
     unsafe_allow_html=True,
 )
+
+trace = report.get("agent_trace") or []
+citations = report.get("evidence_citations") or []
+if trace or citations:
+    with st.expander("Agent Collaboration Trace (LangGraph Execution)", expanded=False):
+        if trace:
+            for idx, item in enumerate(trace, 1):
+                if isinstance(item, dict):
+                    step = item.get("step", idx)
+                    agent = item.get("agent", f"agent_{idx}")
+                    ms = item.get("elapsed_ms", 0)
+                    summary_txt = item.get("handoff_summary", "")
+                    st.markdown(
+                        f'<div class="row">'
+                        f'<span class="k" style="min-width:54px;text-align:left;color:{C["accent"]}">Step {step}</span>'
+                        f'<span class="n" style="flex:0 0 210px"><b>{K.esc(agent)}</b></span>'
+                        f'<span class="m" style="flex:1">{K.esc(summary_txt)}</span>'
+                        f'<span class="k">{int(ms)} ms</span>'
+                        f'</div>',
+                        unsafe_allow_html=True,
+                    )
+                else:
+                    st.markdown(f"- Step {idx}: `{K.esc(item)}`")
+        if citations:
+            st.markdown('<div class="muted" style="margin-top:12px"><b>Evidence chain citations</b></div>', unsafe_allow_html=True)
+            st.markdown(
+                "".join(f'<div class="log" style="--lc:{C["accent"]}">{K.esc(c)}</div>' for c in citations),
+                unsafe_allow_html=True,
+            )

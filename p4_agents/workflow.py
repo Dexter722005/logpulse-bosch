@@ -18,6 +18,7 @@ from __future__ import annotations
 import operator
 import re
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Any, Dict, List, Optional, TypedDict
@@ -56,7 +57,7 @@ class IncidentState(TypedDict, total=False):
     rca_summary: Dict[str, Any]
     report: Dict[str, Any]
     sources: Annotated[Dict[str, str], operator.or_]
-    agent_trace: Annotated[List[str], operator.add]
+    agent_trace: Annotated[List[Dict[str, Any]], operator.add]
 
 
 def _fmt_pct(value: Optional[float]) -> str:
@@ -69,10 +70,15 @@ def _fmt_ttf(minutes: Optional[float]) -> str:
     return f"~{minutes:.0f} min to projected failure"
 
 
+def _elapsed_ms(t0: float) -> int:
+    return max(1, int(round((time.perf_counter() - t0) * 1000)))
+
+
 # ---------------------------------------------------------------------------
 # Node 1: Log analyst
 # ---------------------------------------------------------------------------
 def log_analyst_agent(state: IncidentState) -> IncidentState:
+    t0 = time.perf_counter()
     ds = state["dataset"]
     m = metrics_for(ds)
     logs = logs_for(ds)
@@ -104,21 +110,35 @@ def log_analyst_agent(state: IncidentState) -> IncidentState:
         "error_services": err_logs["service"].value_counts().to_dict(),
         "level_counts": logs["level"].value_counts().to_dict(),
     }
-    return {"log_summary": summary, "sources": {"metrics": "metrics_5min.csv"}, "agent_trace": ["log_analyst_agent"]}
+    peak_txt = f"peak error rate {_fmt_pct(summary['spike']['error_rate'])} at {summary['spike']['time_bucket']}" if summary["spike"] else "no error peak"
+    handoff = (
+        f"Profiled {summary['total_logs']:,} logs across {summary['buckets']} 5-min windows "
+        f"({summary['total_errors']:,} errors, {peak_txt}) and handed baseline metrics to anomaly_prediction_agent."
+    )
+    return {
+        "log_summary": summary,
+        "sources": {"metrics": "metrics_5min.csv"},
+        "agent_trace": [{"step": 1, "agent": "log_analyst_agent", "elapsed_ms": _elapsed_ms(t0), "handoff_summary": handoff}],
+    }
 
 
 # ---------------------------------------------------------------------------
 # Node 2: Anomaly + prediction synthesizer
 # ---------------------------------------------------------------------------
 def anomaly_prediction_agent(state: IncidentState) -> IncidentState:
+    t0 = time.perf_counter()
     ds = state["dataset"]
-    anomalies, anom_src = load_anomalies(ds)
+    all_anomalies, anom_src = load_anomalies(ds)
     prediction, pred_src = load_prediction(ds)
+
+    anomalies = [a for a in all_anomalies if str(a.get("status", "Confirmed Anomaly")) != "Normal Traffic Spike (Suppressed)"]
+    suppressed = [a for a in all_anomalies if str(a.get("status", "")) == "Normal Traffic Spike (Suppressed)"]
 
     ranked = sorted(anomalies, key=lambda a: float(a.get("severity_score", 0.0)), reverse=True)
     prob = prediction.get("failure_probability")
     summary = {
         "anomaly_count": len(anomalies),
+        "suppressed_spikes_count": len(suppressed),
         "max_severity": float(ranked[0]["severity_score"]) if ranked else 0.0,
         "first_anomaly": min((a["time_bucket"] for a in anomalies), default=None),
         "last_anomaly": max((a["time_bucket"] for a in anomalies), default=None),
@@ -130,10 +150,14 @@ def anomaly_prediction_agent(state: IncidentState) -> IncidentState:
         "trend_slope": prediction.get("trend_slope"),
         "drivers": prediction.get("drivers", []),
     }
+    handoff = (
+        f"Confirmed {len(anomalies)} anomaly window(s) (suppressed {len(suppressed)} benign traffic spike(s)); "
+        f"assessed {summary['risk_level']} risk ({_fmt_pct(summary['failure_probability'])}) and handed off to rca_correlator_agent."
+    )
     return {
         "anomaly_summary": summary,
         "sources": {"anomalies": anom_src, "predictions": pred_src},
-        "agent_trace": ["anomaly_prediction_agent"],
+        "agent_trace": [{"step": 2, "agent": "anomaly_prediction_agent", "elapsed_ms": _elapsed_ms(t0), "handoff_summary": handoff}],
     }
 
 
@@ -141,6 +165,7 @@ def anomaly_prediction_agent(state: IncidentState) -> IncidentState:
 # Node 3: RCA correlator
 # ---------------------------------------------------------------------------
 def rca_correlator_agent(state: IncidentState) -> IncidentState:
+    t0 = time.perf_counter()
     ds = state["dataset"]
     rca, rca_src = load_rca(ds)
 
@@ -163,7 +188,16 @@ def rca_correlator_agent(state: IncidentState) -> IncidentState:
         "first_events": timeline[:5],
         "failure_order": [n["id"] for n in sorted(nodes, key=lambda n: str(n.get("first_error_time", "~")))],
     }
-    return {"rca_summary": summary, "sources": {"rca_graph": rca_src}, "agent_trace": ["rca_correlator_agent"]}
+    root_txt = ", ".join(roots) if roots else "none"
+    handoff = (
+        f"Traced {len(nodes)} erroring service(s) across {len(edges)} cascade edge(s); "
+        f"isolated root cause [{root_txt}] and handed evidence graph to advisor_agent."
+    )
+    return {
+        "rca_summary": summary,
+        "sources": {"rca_graph": rca_src},
+        "agent_trace": [{"step": 3, "agent": "rca_correlator_agent", "elapsed_ms": _elapsed_ms(t0), "handoff_summary": handoff}],
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -360,6 +394,7 @@ def _validate_llm_report(raw: Optional[dict], fallback: Dict[str, Any]) -> Optio
 
 
 def advisor_agent(state: IncidentState) -> IncidentState:
+    t0 = time.perf_counter()
     baseline = _rule_based_report(state)
     report, generated_by = baseline, "rule_based"
 
@@ -404,7 +439,14 @@ def advisor_agent(state: IncidentState) -> IncidentState:
         "generated_by": generated_by,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
-    return {"report": full, "agent_trace": ["advisor_agent"]}
+    handoff = (
+        f"Synthesized {len(full['recommended_actions'])} prioritized remediation action(s) via {generated_by} "
+        f"(confidence {full['confidence'] * 100:.0f}%) with {len(full['evidence_citations'])} grounded log citations."
+    )
+    return {
+        "report": full,
+        "agent_trace": [{"step": 4, "agent": "advisor_agent", "elapsed_ms": _elapsed_ms(t0), "handoff_summary": handoff}],
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -461,9 +503,13 @@ def run_incident_pipeline(dataset: str, save: bool = True) -> Dict[str, Any]:
     Returns the dataset's advisor report and (by default) merges it into
     ``advisor_report.json`` without touching other datasets' entries.
     """
+    from p4_agents.data_sources import _CUSTOM_STORE
+
     state = _run_state(dataset)
     report = {**state["report"], "sources": state.get("sources", {}), "agent_trace": state.get("agent_trace", [])}
-    if save:
+    if state["dataset"] in _CUSTOM_STORE:
+        _CUSTOM_STORE[state["dataset"]]["report"] = report
+    elif save:
         reports = load_advisor_reports()
         reports[state["dataset"]] = report
         write_advisor_reports({k: reports[k] for k in sorted(reports)})

@@ -23,6 +23,7 @@ try:
     from shared.schemas import (
         ADVISOR_REPORT_PATH,
         ANOMALIES_PATH,
+        EVALUATION_METRICS_PATH,
         METRICS_PATH,
         PREDICTIONS_PATH,
         RCA_GRAPH_PATH,
@@ -32,6 +33,7 @@ except Exception:  # pragma: no cover - keeps the UI alive if shared/ moves
     UNIFIED_LOGS_PATH = "data/processed/unified_logs.csv"
     METRICS_PATH = "data/processed/metrics_5min.csv"
     ANOMALIES_PATH = "data/processed/anomalies.json"
+    EVALUATION_METRICS_PATH = "data/processed/evaluation_metrics.json"
     PREDICTIONS_PATH = "data/processed/predictions.json"
     RCA_GRAPH_PATH = "data/processed/rca_graph.json"
     ADVISOR_REPORT_PATH = "data/processed/advisor_report.json"
@@ -81,10 +83,81 @@ SOURCES = [
     ("metrics", METRICS_PATH),
     ("logs", UNIFIED_LOGS_PATH),
     ("anomalies", ANOMALIES_PATH),
+    ("eval", EVALUATION_METRICS_PATH),
     ("predictions", PREDICTIONS_PATH),
     ("rca graph", RCA_GRAPH_PATH),
     ("advisor", ADVISOR_REPORT_PATH),
 ]
+
+
+def available_datasets() -> Dict[str, str]:
+    ds = dict(DATASETS)
+    if st.session_state.get("custom_pipeline"):
+        ds["Custom Upload"] = "custom_upload"
+    return ds
+
+
+def run_custom_upload_pipeline(file_bytes: bytes, filename: str) -> Dict[str, Any]:
+    """Parse an uploaded .log/.csv file and run P1 -> P2 -> P3 -> P4 in memory."""
+    from p1_data.ingest import process_uploaded_log
+    from p2_anomaly.detector import detect_anomalies_from_frames
+    from p2_anomaly.predictor import predict_failure_from_metrics
+    from p3_graph.correlator import build_rca_graph_from_df
+
+    ds_key = "custom_upload"
+    logs_df, metrics_df = process_uploaded_log(file_bytes, filename, dataset_name=ds_key)
+    anoms, eval_metrics = detect_anomalies_from_frames(metrics_df, logs_df)
+    preds = predict_failure_from_metrics(metrics_df)
+    rca_all = build_rca_graph_from_df(logs_df)
+
+    logs_prep = logs_df.copy()
+    if not logs_prep.empty:
+        logs_prep["raw_message"] = logs_prep["raw_message"].fillna("").astype(str)
+        logs_prep["ts"] = pd.to_datetime(logs_prep["timestamp"], errors="coerce", format="mixed")
+        logs_prep["bucket"] = logs_prep["ts"].dt.floor("5min")
+        logs_prep["_search"] = (
+            logs_prep["service"].astype(str) + " " + logs_prep["level"].astype(str) + " " + logs_prep["raw_message"]
+        ).str.lower()
+    else:
+        logs_prep["ts"] = pd.Series(dtype="datetime64[ns]")
+        logs_prep["bucket"] = pd.Series(dtype="datetime64[ns]")
+        logs_prep["_search"] = pd.Series(dtype=str)
+
+    metrics_prep = metrics_df.copy()
+    if not metrics_prep.empty:
+        metrics_prep["time_bucket"] = pd.to_datetime(metrics_prep["time_bucket"])
+
+    pred = preds.get(ds_key)
+    rca = rca_all.get(ds_key) or {"nodes": [], "edges": [], "root_cause_services": [], "timeline_events": []}
+    report = None
+    if p4_agents is not None and hasattr(p4_agents, "register_custom_dataset"):
+        try:
+            p4_agents.register_custom_dataset(
+                ds_key,
+                logs_df=logs_df,
+                metrics_df=metrics_df,
+                anomalies=anoms,
+                prediction=pred,
+                rca=rca,
+                display=f"Custom Upload ({filename})",
+            )
+            report = p4_agents.run_incident_pipeline(ds_key, save=False)
+        except Exception:
+            report = None
+
+    bundle = {
+        "filename": filename,
+        "dataset": ds_key,
+        "logs": logs_prep,
+        "metrics": metrics_prep,
+        "anomalies": anoms,
+        "eval_metrics": eval_metrics,
+        "predictions": preds,
+        "rca": rca_all,
+        "advisor": {ds_key: report} if report else {},
+    }
+    st.session_state["custom_pipeline"] = bundle
+    return bundle
 
 
 def _abs(path: str) -> str:
@@ -108,9 +181,9 @@ html, body, .stApp, .stMarkdown, button, input, textarea, [data-baseweb] {{
     font-family: 'IBM Plex Sans', system-ui, sans-serif; font-feature-settings: "tnum" 1;
 }}
 .stApp {{ background: {C['paper']}; color: {C['text']}; }}
-header[data-testid="stHeader"] {{ display: none; }}
-[data-testid="stToolbar"], [data-testid="stAppDeployButton"], [data-testid="stStatusWidget"],
-section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"] {{ display: none !important; }}
+header[data-testid="stHeader"] {{ background: transparent; }}
+[data-testid="stToolbar"], [data-testid="stAppDeployButton"], [data-testid="stStatusWidget"] {{ display: none !important; }}
+section[data-testid="stSidebar"] {{ background: {C['card']}; border-right: 1px solid {C['line']}; }}
 .block-container {{ padding-top: 0 !important; padding-bottom: 2rem; max-width: 1240px; }}
 .stMarkdown p, .stMarkdown li {{ font-size: 14px; line-height: 1.6; color: {C['text']}; }}
 .stMarkdown code {{ font-family:'IBM Plex Mono', monospace; font-size:12.5px; color:{C['accent']}; background:{C['code_bg']}; border-radius:3px; padding:1px 4px; }}
@@ -256,6 +329,7 @@ def load_all() -> Dict[str, Any]:
         "metrics": load_metrics(_mtime(METRICS_PATH)),
         "logs": load_logs(_mtime(UNIFIED_LOGS_PATH)),
         "anomalies": load_json(ANOMALIES_PATH, _mtime(ANOMALIES_PATH)),
+        "eval_metrics": load_json(EVALUATION_METRICS_PATH, _mtime(EVALUATION_METRICS_PATH)),
         "predictions": load_json(PREDICTIONS_PATH, _mtime(PREDICTIONS_PATH)),
         "rca": load_json(RCA_GRAPH_PATH, _mtime(RCA_GRAPH_PATH)),
         "advisor": load_json(ADVISOR_REPORT_PATH, _mtime(ADVISOR_REPORT_PATH)),
@@ -367,11 +441,30 @@ def incident_strip(metrics: pd.DataFrame, anomalies: List[Dict[str, Any]], heigh
 # Per-dataset context shared by every page
 # ---------------------------------------------------------------------------
 def context(ds_label: str) -> Dict[str, Any]:
-    data = load_all()
-    ds = DATASETS[ds_label]
+    ds_map = available_datasets()
+    if ds_label not in ds_map:
+        ds_label = "OpenStack"
+    ds = ds_map[ds_label]
+    if ds == "custom_upload" and st.session_state.get("custom_pipeline"):
+        custom = st.session_state["custom_pipeline"]
+        data = {
+            "metrics": custom["metrics"],
+            "logs": custom["logs"],
+            "anomalies": custom["anomalies"],
+            "eval_metrics": custom["eval_metrics"],
+            "predictions": custom["predictions"],
+            "rca": custom["rca"],
+            "advisor": custom["advisor"],
+        }
+    else:
+        data = load_all()
     metrics = data["metrics"][data["metrics"]["dataset"] == ds].copy()
     logs = data["logs"][data["logs"]["dataset"] == ds]
-    anoms_all, anoms_live = dataset_anomalies(data, ds)
+    anoms_raw, anoms_live = dataset_anomalies(data, ds)
+    anoms_all = [a for a in anoms_raw if str(a.get("status", "Confirmed Anomaly")) != "Normal Traffic Spike (Suppressed)"]
+    anoms_suppressed = [a for a in anoms_raw if str(a.get("status", "")) == "Normal Traffic Spike (Suppressed)"]
+    eval_all = data.get("eval_metrics") if isinstance(data.get("eval_metrics"), dict) else {}
+    eval_ds = eval_all.get(ds) or {}
     rca, rca_live = dataset_rca(data, ds, logs)
     pred = (data["predictions"] or {}).get(ds) if isinstance(data["predictions"], dict) else None
     risk = (pred or {}).get("risk_level", "UNKNOWN")
@@ -394,7 +487,9 @@ def context(ds_label: str) -> Dict[str, Any]:
     total_err = int(metrics["error_count"].sum()) if not metrics.empty else int(logs["is_error"].sum())
     return {
         "data": data, "ds": ds, "ds_label": ds_label, "metrics": metrics, "logs": logs,
-        "anoms_all": anoms_all, "anoms_live": anoms_live, "rca": rca, "rca_live": rca_live, "graph": g,
+        "anoms_all": anoms_all, "anoms_suppressed": anoms_suppressed, "anoms_raw": anoms_raw,
+        "anoms_live": anoms_live, "eval_ds": eval_ds, "eval_all": eval_all,
+        "rca": rca, "rca_live": rca_live, "graph": g,
         "pred": pred, "risk": risk, "risk_c": RISK_COLOR.get(risk, C["grey"]), "at_risk": at_risk,
         "total_logs": total_logs, "total_err": total_err,
         "err_rate": (total_err / total_logs * 100) if total_logs else 0.0,

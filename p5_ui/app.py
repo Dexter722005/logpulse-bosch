@@ -41,9 +41,38 @@ try:
 except Exception:
     pass
 
-st.set_page_config(page_title="LogPulse", page_icon="◉", layout="wide", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="LogPulse", page_icon="◉", layout="wide", initial_sidebar_state="auto")
 
 st.markdown(core.css(), unsafe_allow_html=True)
+
+with st.sidebar:
+    st.markdown("### LogPulse Controls")
+    uploaded_file = st.file_uploader(
+        "Upload Custom Log File (.log / .csv)",
+        type=["log", "txt", "csv"],
+        key="custom_log_uploader",
+    )
+    if uploaded_file is not None:
+        sig = (uploaded_file.name, uploaded_file.size)
+        if st.session_state.get("_last_upload_sig") != sig:
+            with st.spinner(f"Parsing & analyzing {uploaded_file.name}…"):
+                core.run_custom_upload_pipeline(uploaded_file.getvalue(), uploaded_file.name)
+                st.session_state["_last_upload_sig"] = sig
+                st.session_state["dataset"] = "Custom Upload"
+                st.session_state["_pipeline_msg"] = f"Processed {uploaded_file.name} as Custom Upload."
+                st.rerun()
+        st.caption(f"Active upload: `{uploaded_file.name}`")
+        if st.button("Clear uploaded dataset", use_container_width=True):
+            st.session_state.pop("custom_pipeline", None)
+            st.session_state.pop("_last_upload_sig", None)
+            if st.session_state.get("dataset") == "Custom Upload":
+                st.session_state["dataset"] = "OpenStack"
+            st.rerun()
+
+    st.divider()
+    if st.button("Simulate Live Incident Stream", use_container_width=True, key="sb_live_replay"):
+        st.session_state["_trigger_live_replay"] = True
+        st.switch_page(os.path.join(HERE, "views", "anomalies.py"))
 
 # Keep per-page widget values alive when the user moves between pages.
 for _k in ("min_sev",):
@@ -79,9 +108,12 @@ with st.container(key="mast"):
         st.markdown('<div class="brand">LogPulse<span>Predictive incident intelligence</span></div>',
                     unsafe_allow_html=True)
     with top_r:
-        r1, r2, r3 = st.columns([1.35, 1.1, 1.05], vertical_alignment="center")
+        ds_options = list(core.available_datasets())
+        if st.session_state.get("dataset") not in ds_options:
+            st.session_state["dataset"] = ds_options[0]
+        r1, r2, r3 = st.columns([1.5, 1.0, 1.0], vertical_alignment="center")
         with r1:
-            st.segmented_control("Dataset", list(core.DATASETS), default=st.session_state["dataset"], key="ds_w",
+            st.segmented_control("Dataset", ds_options, default=st.session_state["dataset"], key="ds_w",
                                  label_visibility="collapsed", on_change=_keep, args=("ds_w", "dataset"))
         with r2:
             st.segmented_control("Theme", list(core.THEMES), default=st.session_state["mode"], key="mode_w",
@@ -104,10 +136,13 @@ st.markdown(
 
 if run:
     label = st.session_state["dataset"]
-    if core.pipeline_ready():
+    ds_map = core.available_datasets()
+    if label == "Custom Upload" and st.session_state.get("custom_pipeline"):
+        st.session_state["_pipeline_msg"] = "Custom Upload pipeline is already live in memory."
+    elif core.pipeline_ready():
         with st.spinner(f"Running agents on {label}…"):
             try:
-                core.p4_agents.run_incident_pipeline(core.DATASETS[label])
+                core.p4_agents.run_incident_pipeline(ds_map[label])
                 st.session_state["_pipeline_msg"] = f"Pipeline finished for {label}."
             except Exception as exc:
                 st.session_state["_pipeline_msg"] = f"Pipeline failed: {exc}"

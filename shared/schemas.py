@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 UNIFIED_LOGS_PATH = "data/processed/unified_logs.csv"
 METRICS_PATH = "data/processed/metrics_5min.csv"
 ANOMALIES_PATH = "data/processed/anomalies.json"
+EVALUATION_METRICS_PATH = "data/processed/evaluation_metrics.json"
 PREDICTIONS_PATH = "data/processed/predictions.json"
 RCA_GRAPH_PATH = "data/processed/rca_graph.json"
 ADVISOR_REPORT_PATH = "data/processed/advisor_report.json"
@@ -78,6 +79,7 @@ class AnomalyRecord(BaseModel):
     affected_services: List[str]
     reason: str
     evidence_logs: List[str]
+    status: str = "Confirmed Anomaly"
 
 
 class DatasetPrediction(BaseModel):

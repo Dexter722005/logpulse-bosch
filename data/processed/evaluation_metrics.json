@@ -1,0 +1,44 @@
+{
+  "bgl": {
+    "precision": 0.75,
+    "recall": 1.0,
+    "f1_score": 0.8571,
+    "false_positive_rate": 0.0441,
+    "tp": 9,
+    "fp": 3,
+    "tn": 65,
+    "fn": 0,
+    "confirmed_anomalies": 12,
+    "normal_spikes_suppressed": 3,
+    "total_windows_evaluated": 77,
+    "ground_truth_incident_windows": 9
+  },
+  "openstack": {
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1_score": 0.0,
+    "false_positive_rate": 0.0435,
+    "tp": 0,
+    "fp": 2,
+    "tn": 44,
+    "fn": 3,
+    "confirmed_anomalies": 2,
+    "normal_spikes_suppressed": 1,
+    "total_windows_evaluated": 49,
+    "ground_truth_incident_windows": 3
+  },
+  "overall": {
+    "precision": 0.6429,
+    "recall": 0.75,
+    "f1_score": 0.6923,
+    "false_positive_rate": 0.0439,
+    "tp": 9,
+    "fp": 5,
+    "tn": 109,
+    "fn": 3,
+    "confirmed_anomalies": 14,
+    "normal_spikes_suppressed": 4,
+    "total_windows_evaluated": 126,
+    "ground_truth_incident_windows": 12
+  }
+}

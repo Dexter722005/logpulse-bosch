@@ -39,7 +39,12 @@ def _check_report(ds: str, report: dict) -> None:
         assert isinstance(action["confidence"], int) and 0 <= action["confidence"] <= 100
     # Shared-schema compatible view (recommended_actions as List[str])
     AdvisorReport(**{**report, "recommended_actions": report["recommended_actions_text"]})
-    assert report["agent_trace"] == [name for name, _ in AGENT_SEQUENCE]
+    trace = report["agent_trace"]
+    assert [t["agent"] for t in trace] == [name for name, _ in AGENT_SEQUENCE]
+    for idx, entry in enumerate(trace, start=1):
+        assert entry["step"] == idx
+        assert isinstance(entry["elapsed_ms"], int) and entry["elapsed_ms"] >= 1
+        assert isinstance(entry["handoff_summary"], str) and entry["handoff_summary"].strip()
     assert any(c.startswith("log_") for c in report["evidence_citations"]), f"{ds}: no log citations"
 
 

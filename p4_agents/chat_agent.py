@@ -114,7 +114,8 @@ def _facts(ds: str, intents: List[str], report: Dict[str, Any]) -> Tuple[List[st
     if "anomalies" in intents:
         from p4_agents.data_sources import load_anomalies
 
-        anomalies, src = load_anomalies(ds)
+        all_anomalies, src = load_anomalies(ds)
+        anomalies = [a for a in all_anomalies if str(a.get("status", "Confirmed Anomaly")) != "Normal Traffic Spike (Suppressed)"]
         top = sorted(anomalies, key=lambda a: a.get("severity_score", 0), reverse=True)[:3]
         if top:
             listing = "; ".join(

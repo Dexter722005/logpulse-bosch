@@ -155,3 +155,16 @@ if tl:
                     + "".join(f'<div class="log" style="--lc:{sev_c.get(s, C["grey"])}">{K.esc(str(ts)[:19])}  {K.esc(str(ev)[:200])}</div>'
                               for ts, s, ev in zip(sel_ev["timestamp"], sel_ev["sev"], sel_ev["event"])),
                     unsafe_allow_html=True)
+
+adv_raw = ctx["data"].get("advisor")
+rep = adv_raw.get(ctx["ds"]) if isinstance(adv_raw, dict) else None
+if isinstance(rep, dict) and rep.get("agent_trace"):
+    with st.expander("Agent Collaboration Trace (LangGraph Execution)", expanded=False):
+        for idx, item in enumerate(rep["agent_trace"], 1):
+            if isinstance(item, dict):
+                st.markdown(
+                    f"**Step {item.get('step', idx)} · `{item.get('agent', '')}`** "
+                    f"(`{item.get('elapsed_ms', 0)} ms`): {item.get('handoff_summary', '')}"
+                )
+            else:
+                st.markdown(f"- Step {idx}: `{item}`")

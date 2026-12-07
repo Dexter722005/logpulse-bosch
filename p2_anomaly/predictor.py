@@ -141,20 +141,8 @@ def _build_drivers(
     return drivers
 
 
-def run_failure_prediction(
-    metrics_path: str | Path = METRICS_PATH,
-    output_path: str | Path = PREDICTIONS_PATH,
-) -> Dict[str, Dict]:
-    """Forecast per-dataset failure risk and write predictions.json."""
-    metrics_file = Path(metrics_path)
-    if not metrics_file.is_absolute():
-        metrics_file = REPO_ROOT / metrics_file
-
-    out_file = Path(output_path)
-    if not out_file.is_absolute():
-        out_file = REPO_ROOT / out_file
-
-    metrics_df = pd.read_csv(metrics_file)
+def predict_failure_from_metrics(metrics_df: pd.DataFrame) -> Dict[str, Dict]:
+    """Compute per-dataset failure predictions directly from a metrics DataFrame."""
     predictions: Dict[str, Dict] = {}
 
     for dataset_name in sorted(metrics_df["dataset"].dropna().unique().tolist()):
@@ -241,6 +229,25 @@ def run_failure_prediction(
             drivers=drivers,
         )
         predictions[str(dataset_name)] = prediction.model_dump()
+
+    return predictions
+
+
+def run_failure_prediction(
+    metrics_path: str | Path = METRICS_PATH,
+    output_path: str | Path = PREDICTIONS_PATH,
+) -> Dict[str, Dict]:
+    """Forecast per-dataset failure risk and write predictions.json."""
+    metrics_file = Path(metrics_path)
+    if not metrics_file.is_absolute():
+        metrics_file = REPO_ROOT / metrics_file
+
+    out_file = Path(output_path)
+    if not out_file.is_absolute():
+        out_file = REPO_ROOT / out_file
+
+    metrics_df = pd.read_csv(metrics_file)
+    predictions = predict_failure_from_metrics(metrics_df)
 
     out_file.parent.mkdir(parents=True, exist_ok=True)
     out_file.write_text(json.dumps(predictions, indent=2), encoding="utf-8")

@@ -227,6 +227,34 @@ def _build_dataset_graph(errors: pd.DataFrame) -> Dict:
     return payload
 
 
+def build_rca_graph_from_df(logs_df: pd.DataFrame) -> Dict[str, Dict]:
+    """Correlate cross-service error cascades directly from a unified logs DataFrame."""
+    if logs_df.empty:
+        return {}
+    abnormal = logs_df.loc[(logs_df["is_error"] == 1) | (logs_df["label"] == 1)].copy()
+    if not abnormal.empty:
+        abnormal["t"] = (
+            pd.to_datetime(abnormal["timestamp"], format="mixed")
+            - pd.Timestamp("1970-01-01")
+        ).dt.total_seconds()
+    else:
+        abnormal["t"] = pd.Series(dtype=float)
+
+    graphs: Dict[str, Dict] = {}
+    for dataset_name in sorted(logs_df["dataset"].dropna().unique().tolist()):
+        errors = abnormal.loc[abnormal["dataset"] == dataset_name]
+        if errors.empty:
+            graphs[str(dataset_name)] = {
+                "nodes": [],
+                "edges": [],
+                "root_cause_services": [],
+                "timeline_events": [],
+            }
+            continue
+        graphs[str(dataset_name)] = _build_dataset_graph(errors)
+    return graphs
+
+
 def build_rca_graph(
     logs_path: str | Path = UNIFIED_LOGS_PATH,
     output_path: str | Path = RCA_GRAPH_PATH,
@@ -241,24 +269,7 @@ def build_rca_graph(
         out_file = REPO_ROOT / out_file
 
     logs_df = pd.read_csv(logs_file)
-    abnormal = logs_df.loc[(logs_df["is_error"] == 1) | (logs_df["label"] == 1)].copy()
-    abnormal["t"] = (
-        pd.to_datetime(abnormal["timestamp"], format="mixed")
-        - pd.Timestamp("1970-01-01")
-    ).dt.total_seconds()
-
-    graphs: Dict[str, Dict] = {}
-    for dataset_name in sorted(logs_df["dataset"].dropna().unique().tolist()):
-        errors = abnormal.loc[abnormal["dataset"] == dataset_name]
-        if errors.empty:
-            graphs[str(dataset_name)] = {
-                "nodes": [],
-                "edges": [],
-                "root_cause_services": [],
-                "timeline_events": [],
-            }
-            continue
-        graphs[str(dataset_name)] = _build_dataset_graph(errors)
+    graphs = build_rca_graph_from_df(logs_df)
 
     out_file.parent.mkdir(parents=True, exist_ok=True)
     out_file.write_text(json.dumps(graphs, indent=2), encoding="utf-8")
