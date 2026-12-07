@@ -1,20 +1,101 @@
-# LogPulse — Predictive Incident Intelligence
+# LogPulse — AI-Powered Predictive Incident Intelligence
 
-LogPulse is a multi-agent predictive incident intelligence platform built for the Bosch Predictive Incident Intelligence Hackathon. It ingests heterogeneous system logs (OpenStack & BlueGene/L), detects early-warning anomalies, forecasts failure risk, constructs root-cause propagation graphs, and generates actionable AI advisor reports in an interactive dashboard.
+> **Understand the Logs. Predict the Failure. Prevent the Incident.**
+
+LogPulse is a collaborative, multi-module predictive incident intelligence platform built for the **Bosch Predictive Incident Intelligence Hackathon**. Instead of waiting for outages and manually grepping through noisy, multi-service logs post-mortem, LogPulse normalizes heterogeneous system logs into a unified time-series schema, separates genuine error anomalies from harmless traffic bursts, forecasts failure risk trajectories, and connects directly to downstream root-cause graph analysis, multi-agent AI remediation, and an interactive dashboard.
 
 ---
 
-## Team & Module Ownership
+## System Architecture
 
-Each teammate owns an isolated module folder to enable parallel development via separate branches/PRs without merge conflicts:
+LogPulse is organized into four decoupled layers wired together by strict Pydantic contracts in [`shared/schemas.py`](shared/schemas.py) so all five team members can build in parallel with zero merge conflicts:
 
-| Member | Role / Focus | Module | Outputs / Responsibilities |
+```mermaid
+flowchart TD
+    subgraph L1["1. Data Ingestion & Feature Layer (p1_data — Implemented)"]
+        RAW["Raw LogHub Logs (OpenStack, BGL, HDFS_v1)"] --> INGEST["p1_data/ingest.py (Regex & Token Normalization)"]
+        INGEST --> ULOGS["data/processed/unified_logs.csv (60,432 rows)"]
+        INGEST --> METRICS["data/processed/metrics_5min.csv (126 5-min buckets)"]
+    end
+
+    subgraph L2["2. Predictive & Anomaly Layer (p2_anomaly — Implemented)"]
+        METRICS --> DET["p2_anomaly/detector.py (Clean Rolling Z-Score + IsolationForest)"]
+        ULOGS --> DET
+        DET --> ANOM["data/processed/anomalies.json (14 confirmed anomalies)"]
+        METRICS --> PRED["p2_anomaly/predictor.py (numpy.polyfit + EMA Forecasting)"]
+        PRED --> FCAST["data/processed/predictions.json (Risk & TTF)"]
+    end
+
+    subgraph L3["3. RCA Graph & Multi-Agent Advisor (p3_graph & p4_agents — In Progress)"]
+        ANOM --> RCA["p3_graph/ (Cross-Service RCA Graph — Planned)"]
+        ULOGS --> RCA
+        RCA --> RJSON["data/processed/rca_graph.json"]
+        ANOM --> ADV["p4_agents/ (LangGraph Advisor & Log Q&A — Planned)"]
+        FCAST --> ADV
+        RJSON --> ADV
+        ADV --> AJSON["data/processed/advisor_report.json"]
+    end
+
+    subgraph L4["4. Interactive Presentation Layer (p5_ui — In Progress)"]
+        METRICS --> UI["p5_ui/ (Streamlit + Plotly Dashboard — Planned)"]
+        ANOM --> UI
+        FCAST --> UI
+        RJSON --> UI
+        AJSON --> UI
+    end
+```
+
+### How the Implemented Intelligence Pipeline Works
+
+1. **Unified Ingestion & 5-Minute Feature Aggregation (`p1_data/ingest.py`)**
+   - Normalizes OpenStack logs (`openstack_normal1.log`, `openstack_normal2.log`, `openstack_abnormal.log` + `anomaly_labels.txt`) and BlueGene/L logs (`BGL.log`, where leading `-` denotes normal and any alert token denotes an alert) into a unified 8-column schema (`log_id`, `dataset`, `timestamp`, `service`, `level`, `is_error`, `label`, `raw_message`).
+   - Aggregates logs into 5-minute health windows (`total_logs`, `error_count`, `error_rate`, `unique_services`, `true_anomaly_count`) and validates records against `UnifiedLogRow` and `MetricBucket`.
+
+2. **Noise-Resistant Anomaly Detection (`p2_anomaly/detector.py`)**
+   - **Causal Clean-Baseline Rolling Z-Score**: Computes causal rolling Z-scores (`ROLLING_WINDOW = 10`, `Z_THRESHOLD = 3.0`) on `error_rate` while excluding prior anomalous spikes (`error_rate > 0.01` or `z >= 3.0`) from the baseline so sustained outages do not mask themselves.
+   - **Multivariate Isolation Forest**: Scales `[total_logs, error_count, error_rate, unique_services]` via `StandardScaler` and fits `IsolationForest(contamination="auto", random_state=42)` per dataset.
+   - **Spike Suppression**: Requires `error_count > 0`, `z_score >= 3.0`, **and** `IsolationForest` outlier agreement—suppressing zero-error traffic bursts while attaching a calibrated `0–100` `severity_score`, `affected_services`, and up to 3 exact `raw_message` log snippets per anomaly.
+
+3. **Trend Forecasting & Time-to-Failure Predictor (`p2_anomaly/predictor.py`)**
+   - Analyzes the trailing 12 five-minute buckets (`TRAILING_BUCKETS = 12`) per dataset using `numpy.polyfit` linear slopes and Exponential Moving Averages (`EMA_SPAN = 4`) for both `error_rate` and `error_count`.
+   - Produces a normalized `failure_probability` (`0.0–1.0`), canonical `risk_level` (`LOW`, `MEDIUM`, `HIGH`, `CRITICAL`), `time_to_failure_minutes` (when error trajectories are climbing toward critical thresholds), and plain-English `drivers`.
+
+---
+
+## Deliverables & Module Status
+
+| Module / Contract | Status | Artifact / File | Description |
 | :--- | :--- | :--- | :--- |
-| **Shreshth** | Tech Lead & Data Pipeline | `p1_data/`, `shared/` | Schema contracts (`shared/schemas.py`), log ingestion & 5-min metrics (`unified_logs.csv`, `metrics_5min.csv`) |
-| **Gaurav** | Anomaly Detection & Forecasting | `p2_anomaly/` | Early-warning anomaly detection & failure risk forecasting (`anomalies.json`, `predictions.json`) |
-| **Shivam** | Root Cause Graph | `p3_graph/` | Service dependency & failure propagation RCA graph (`rca_graph.json`) |
-| **Adithi** | AI Incident Advisor | `p4_agents/` | Multi-agent / LLM synthesis & remediation recommendations (`advisor_report.json`) |
-| **Ashwin** | Interactive Dashboard | `p5_ui/` | Streamlit + Plotly live monitoring, RCA & advisor UI |
+| **Shared Contracts** | Implemented | [`shared/schemas.py`](shared/schemas.py) | Canonical paths & Pydantic v2 schemas (`UnifiedLogRow`, `MetricBucket`, `AnomalyRecord`, `DatasetPrediction`, `RCAGraph`, `AdvisorReport`) |
+| **Data Ingestion** | Implemented | [`p1_data/ingest.py`](p1_data/ingest.py) | Multi-source log parser -> `unified_logs.csv` (`8.46 MB`) & `metrics_5min.csv` (`5.2 KB`) |
+| **Anomaly Detector** | Implemented | [`p2_anomaly/detector.py`](p2_anomaly/detector.py) | Causal rolling Z-score + `IsolationForest` detector -> `anomalies.json` |
+| **Failure Predictor** | Implemented | [`p2_anomaly/predictor.py`](p2_anomaly/predictor.py) | `numpy.polyfit` + EMA risk & Time-to-Failure forecaster -> `predictions.json` |
+| **RCA Graph** | Scaffolded (`__init__.py`) | `p3_graph/` | Cross-service event correlation & NetworkX root-cause graph -> `rca_graph.json` |
+| **AI Incident Advisor** | Scaffolded (`__init__.py`) | `p4_agents/` | LangGraph multi-agent synthesis (Gemini / Groq) & log Q&A -> `advisor_report.json` |
+| **Interactive Dashboard** | Scaffolded (`__init__.py`) | `p5_ui/` | Streamlit + Plotly timeline, risk gauge, RCA graph & advisor UI |
+
+---
+
+## Empirical Results (Verified on Processed Datasets)
+
+All metrics below are directly measured from [`data/processed/unified_logs.csv`](data/processed/unified_logs.csv), [`data/processed/metrics_5min.csv`](data/processed/metrics_5min.csv), [`data/processed/anomalies.json`](data/processed/anomalies.json), and [`data/processed/predictions.json`](data/processed/predictions.json):
+
+| Metric | BGL (`bgl`) | OpenStack (`openstack`) |
+| :--- | :---: | :---: |
+| **Logs Analyzed** | `30,000` | `30,432` |
+| **5-Minute Windows** | `77` | `49` |
+| **Unique Services** | `4` | `11` |
+| **Error Logs (`is_error = 1`)** | `2,424` | `46` |
+| **Ground-Truth Alert/Anomaly Labels** | `2,247` | `112` |
+| **Peak / Mean 5-Min Error Rate** | `100.00%` / `8.68%` | `3.32%` / `0.14%` |
+| **IsolationForest Outliers Flagged** | `18` | `9` |
+| **Zero-Error Traffic Spikes Suppressed** | `6` | `7` |
+| **Confirmed Anomaly Windows (`anomalies.json`)** | `12` | `2` |
+| **Severity Score Range (`0–100`)** | `19.94 – 99.01` | `55.86 – 55.92` |
+| **Affected Services Identified** | `RAS.APP`, `RAS.KERNEL` | `oslo_service.periodic_task` |
+| **Predicted Risk (`predictions.json`)** | `MEDIUM` (`0.3918` prob, slope `-0.062754`) | `LOW` (`0.0580` prob, slope `+0.000116`) |
+
+> **Why `time_to_failure_minutes` is currently `null`**: Both datasets' trailing 12-bucket trajectories show either deceleration from earlier bursts (`bgl`: slope `-0.062754`) or stabilization (`openstack`: latest window returned to `0` errors), so `predictor.py` intentionally avoids projecting spurious failure countdowns unless an upward climb toward critical thresholds is active.
 
 ---
 
@@ -24,80 +105,95 @@ Each teammate owns an isolated module folder to enable parallel development via 
 logpulse-bosch/
 ├── shared/
 │   ├── __init__.py
-│   └── schemas.py             # Single source of truth: paths & Pydantic contracts
+│   └── schemas.py                  # Single source of truth: paths & Pydantic v2 schemas
 ├── data/
-│   ├── processed/             # Tracked in Git so teammates have ready-to-use datasets
-│   │   ├── unified_logs.csv   # 60,432 normalized OpenStack + BGL log rows (8.46 MB)
-│   │   └── metrics_5min.csv   # 126 aggregated 5-minute health metric buckets
-│   └── raw/                   # Gitignored local raw archives & extracted logs
+│   ├── processed/                  # Tracked in Git so teammates have ready-to-use data
+│   │   ├── unified_logs.csv        # 60,432 normalized log rows (8.46 MB)
+│   │   ├── metrics_5min.csv        # 126 aggregated 5-minute health windows
+│   │   ├── anomalies.json          # 14 confirmed anomaly windows with log evidence
+│   │   └── predictions.json        # Per-dataset risk score, probability, slope & drivers
+│   └── raw/                        # Gitignored local LogHub archives & raw logs
 ├── p1_data/
-│   └── ingest.py              # OpenStack & BGL ingestion + 5-min aggregation pipeline
-├── p2_anomaly/                # Member 2 workspace
-├── p3_graph/                  # Member 3 workspace
-├── p4_agents/                 # Member 4 workspace
-├── p5_ui/                     # Member 5 workspace
+│   ├── __init__.py
+│   └── ingest.py                   # OpenStack & BGL parser + 5-min feature aggregator
+├── p2_anomaly/
+│   ├── __init__.py
+│   ├── detector.py                 # Causal Z-score + IsolationForest anomaly detector
+│   └── predictor.py                # Polyfit + EMA failure risk & TTF predictor
+├── p3_graph/
+│   └── __init__.py                 # Reserved for Shivam (RCA evidence graph)
+├── p4_agents/
+│   └── __init__.py                 # Reserved for Adithi (LangGraph incident advisor)
+├── p5_ui/
+│   └── __init__.py                 # Reserved for Ashwin (Streamlit + Plotly UI)
 ├── requirements.txt
-└── .gitignore
+├── .gitignore
+└── README.md
 ```
 
 ---
 
-## Quickstart for Teammates
+## Quickstart Guide
 
-1. **Clone & create your feature branch**
-   ```bash
-   git clone https://github.com/Dexter722005/logpulse-bosch.git
-   cd logpulse-bosch
-   git checkout -b feat/<your-module>
-   ```
+### 1. Clone & Install Dependencies
 
-2. **Install dependencies**
-   ```bash
-   pip install -r requirements.txt
-   ```
+```bash
+git clone https://github.com/Dexter722005/logpulse-bosch.git
+cd logpulse-bosch
+pip install -r requirements.txt
+```
 
-3. **Use the shared contracts**
-   Always import paths and Pydantic schemas from `shared/schemas.py` instead of hardcoding filenames or field names:
-   ```python
-   from shared.schemas import (
-       UNIFIED_LOGS_PATH,
-       METRICS_PATH,
-       ANOMALIES_PATH,
-       PREDICTIONS_PATH,
-       RCA_GRAPH_PATH,
-       ADVISOR_REPORT_PATH,
-       AnomalyRecord,
-       DatasetPrediction,
-       RCAGraph,
-       AdvisorReport,
-   )
-   ```
+### 2. Optional Environment Configuration (`.env`)
 
-> **Note:** Processed CSVs are already committed under `data/processed/`. You do **not** need `data/raw/` to develop `p2_anomaly`, `p3_graph`, `p4_agents`, or `p5_ui`.
+For upcoming LLM-powered advisor features in `p4_agents/`, create a `.env` file (gitignored) in the repository root:
 
----
+```env
+GEMINI_API_KEY=your_gemini_api_key
+GROQ_API_KEY=your_groq_api_key
+```
 
-## Shared Data Contracts (`shared/schemas.py`)
+### 3. Run Implemented Pipeline Modules
 
-| Constant | Path | Producer | Schema / Key Fields |
-| :--- | :--- | :--- | :--- |
-| `UNIFIED_LOGS_PATH` | `data/processed/unified_logs.csv` | `p1_data` | `log_id`, `dataset`, `timestamp`, `service`, `level`, `is_error`, `label`, `raw_message` |
-| `METRICS_PATH` | `data/processed/metrics_5min.csv` | `p1_data` | `dataset`, `time_bucket`, `total_logs`, `error_count`, `error_rate`, `unique_services`, `true_anomaly_count` |
-| `ANOMALIES_PATH` | `data/processed/anomalies.json` | `p2_anomaly` | List of `AnomalyRecord`: `anomaly_id`, `dataset`, `time_bucket`, `severity_score`, `affected_services`, `reason`, `evidence_logs` |
-| `PREDICTIONS_PATH` | `data/processed/predictions.json` | `p2_anomaly` | Dict keyed by dataset (`DatasetPrediction`): `risk_level`, `failure_probability`, `time_to_failure_minutes`, `trend_slope`, `drivers` |
-| `RCA_GRAPH_PATH` | `data/processed/rca_graph.json` | `p3_graph` | Dict keyed by dataset (`RCAGraph`): `nodes`, `edges`, `root_cause_services`, `timeline_events` |
-| `ADVISOR_REPORT_PATH` | `data/processed/advisor_report.json` | `p4_agents` | Dict keyed by dataset (`AdvisorReport`): `summary`, `why_happening`, `recommended_actions`, `confidence` |
+Processed datasets are already committed in `data/processed/`. You can re-run the implemented detection and forecasting stages immediately:
 
----
+```bash
+python p2_anomaly/detector.py
+python p2_anomaly/predictor.py
+```
 
-## Re-running Ingestion (Optional)
-
-If you place raw LogHub archives (`OpenStack.tar.gz`, `BGL.zip`) extracted under `data/raw/openstack/` and `data/raw/bgl/`, regenerate the processed datasets with:
+If you also place the raw LogHub files (`OpenStack.tar.gz` / `BGL.zip`) extracted under `data/raw/openstack/` and `data/raw/bgl/`, you can regenerate the base CSVs from scratch:
 
 ```bash
 python p1_data/ingest.py
 ```
 
-Current processed sample stats:
-- **OpenStack**: `30,432` rows (`46` errors, `112` anomaly-labeled rows, `11` services)
-- **BGL**: `30,000` rows (`2,424` errors, `2,247` alert-labeled rows, `4` services)
+### 4. Teammate Branch Workflow
+
+Create a dedicated branch per module and import contracts directly from `shared/schemas.py`:
+
+```bash
+git checkout -b feat/<your-module>
+```
+
+```python
+from shared.schemas import (
+    UNIFIED_LOGS_PATH,
+    METRICS_PATH,
+    ANOMALIES_PATH,
+    PREDICTIONS_PATH,
+    RCA_GRAPH_PATH,
+    ADVISOR_REPORT_PATH,
+)
+```
+
+---
+
+## Team Contributions (5-Member Parallel Architecture)
+
+| Member | Role & Ownership | Module |
+| :--- | :--- | :--- |
+| **Shreshth Panda** | Tech Lead, Data Ingestion Pipeline, Shared Schemas & System Integration | [`p1_data/`](p1_data/), [`shared/`](shared/) |
+| **Gaurav** | Multivariate Anomaly Detection & Time-to-Failure Forecasting | [`p2_anomaly/`](p2_anomaly/) |
+| **Shivam** | Cross-Service Event Correlation & Root Cause Evidence Graph | [`p3_graph/`](p3_graph/) |
+| **Adithi** | LangGraph Multi-Agent Orchestrator & Natural Language Log Advisor | [`p4_agents/`](p4_agents/) |
+| **Ashwin** | Interactive Streamlit Dashboard & Visualizations | [`p5_ui/`](p5_ui/) |
