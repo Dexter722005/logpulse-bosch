@@ -198,7 +198,7 @@ with st.container(key="mast"):
         if st.session_state.get("ds_w") not in ds_options:
             st.session_state["ds_w"] = st.session_state["dataset"]
         st.session_state.setdefault("ds_w", st.session_state["dataset"])
-        r1, r2, r3 = st.columns([1.5, 1.0, 1.0], vertical_alignment="center")
+        r1, r2, r3, r4 = st.columns([1.35, 0.9, 1.05, 0.95], vertical_alignment="center")
         with r1:
             st.segmented_control("Dataset", ds_options, key="ds_w",
                                  label_visibility="collapsed", on_change=_keep, args=("ds_w", "dataset"))
@@ -206,6 +206,9 @@ with st.container(key="mast"):
             st.segmented_control("Theme", list(core.THEMES), default=st.session_state["mode"], key="mode_w",
                                  label_visibility="collapsed", on_change=_keep, args=("mode_w", "mode"))
         with r3:
+            if st.button("Upload / Paste Logs", width="stretch", key="mast_upload_toggle"):
+                st.session_state["show_upload_drawer"] = not st.session_state.get("show_upload_drawer", False)
+        with r4:
             run = st.button("Run pipeline", width="stretch",
                             help="Calls p4_agents.run_incident_pipeline(dataset) when P4 is merged; otherwise reloads the JSON outputs.")
     links = st.columns([1, 1.15, 1.05, 1.05, 1, 1, 1.15, 2.2])
@@ -239,6 +242,69 @@ if run:
     st.rerun()
 if "_pipeline_msg" in st.session_state:
     st.toast(st.session_state.pop("_pipeline_msg"))
+
+if st.session_state.get("show_upload_drawer", False):
+    with st.container(border=True):
+        d_hdr, d_close = st.columns([5, 1], vertical_alignment="center")
+        d_hdr.markdown("**Custom Log Ingestion & Schema Normalization** — upload a `.log`/`.csv` file or paste raw log lines.")
+        if d_close.button("Close", key="close_upload_drawer", use_container_width=True):
+            st.session_state["show_upload_drawer"] = False
+            st.rerun()
+
+        in_col1, in_col2 = st.columns(2, gap="large")
+        with in_col1:
+            in_file = st.file_uploader(
+                "Upload `.log`, `.txt`, or `.csv` file",
+                type=["log", "txt", "csv"],
+                key=f"inline_uploader_{st.session_state['uploader_nonce']}",
+            )
+            if in_file is not None:
+                isig = ("inline", in_file.name, in_file.size, st.session_state["uploader_nonce"])
+                if st.session_state.get("_last_upload_sig") != isig:
+                    try:
+                        with st.spinner(f"Normalizing {in_file.name}…"):
+                            bundle = core.run_custom_upload_pipeline(in_file.getvalue(), in_file.name)
+                        if bundle["logs"].empty:
+                            st.error(f"Could not extract any log rows from `{in_file.name}`.")
+                        else:
+                            st.session_state["_last_upload_sig"] = isig
+                            st.session_state["dataset"] = "Custom Upload"
+                            st.session_state["ds_w"] = "Custom Upload"
+                            st.session_state["_pipeline_msg"] = f"Normalized {in_file.name}: {len(bundle['logs']):,} rows."
+                            st.rerun()
+                    except Exception as exc:
+                        st.error(f"Upload failed: {exc}")
+            if st.button("Load Sample Multi-Service Log", key="inline_sample_btn", use_container_width=True):
+                sb = core.sample_incident_log_bytes()
+                core.run_custom_upload_pipeline(sb, "sample_incident.log")
+                st.session_state["dataset"] = "Custom Upload"
+                st.session_state["ds_w"] = "Custom Upload"
+                st.session_state["_pipeline_msg"] = "Loaded sample_incident.log as Custom Upload."
+                st.rerun()
+
+        with in_col2:
+            in_paste = st.text_area(
+                "Paste raw logs here for live schema normalization",
+                height=130,
+                key="inline_pasted_logs",
+                placeholder="2026-12-07 10:00:01.120 INFO api.gateway: GET /healthz 200\n"
+                            "2026-12-07 10:05:12.450 ERROR auth.service: DB connection timeout",
+            )
+            if st.button("Normalize & Analyze Pasted Logs", key="inline_normalize_btn", use_container_width=True):
+                if not in_paste or not in_paste.strip():
+                    st.warning("Paste at least one log line first.")
+                else:
+                    try:
+                        bundle = core.run_custom_upload_pipeline(in_paste.encode("utf-8"), "pasted_logs.log")
+                        if bundle["logs"].empty:
+                            st.error("Could not extract any log rows from pasted text.")
+                        else:
+                            st.session_state["dataset"] = "Custom Upload"
+                            st.session_state["ds_w"] = "Custom Upload"
+                            st.session_state["_pipeline_msg"] = f"Normalized {len(bundle['logs']):,} pasted log rows."
+                            st.rerun()
+                    except Exception as exc:
+                        st.error(f"Normalization failed: {exc}")
 
 nav.run()
 

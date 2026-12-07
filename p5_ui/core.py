@@ -204,10 +204,15 @@ html, body, .stApp, .stMarkdown, button, input, textarea, [data-baseweb] {{
     font-family: 'IBM Plex Sans', system-ui, sans-serif; font-feature-settings: "tnum" 1;
 }}
 .stApp {{ background: {C['paper']}; color: {C['text']}; }}
-header[data-testid="stHeader"] {{ background: transparent; }}
+header[data-testid="stHeader"] {{ background: transparent; pointer-events: none; }}
+header[data-testid="stHeader"] * {{ pointer-events: auto; }}
 [data-testid="stToolbar"], [data-testid="stAppDeployButton"], [data-testid="stStatusWidget"] {{ display: none !important; }}
-section[data-testid="stSidebar"] {{ background: {C['card']}; border-right: 1px solid {C['line']}; }}
-.block-container {{ padding-top: 0.75rem !important; padding-bottom: 2rem; max-width: 1240px; }}
+[data-testid="stExpandSidebarButton"], button[data-testid="baseButton-headerNoPadding"] {{
+    background: {C['accent2']} !important; color: #FFFFFF !important; border-radius: 6px !important;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.22);
+}}
+section[data-testid="stSidebar"] {{ background: {C['card']}; border-right: 1px solid {C['line']}; min-width: 290px; }}
+.block-container {{ padding-top: 2.6rem !important; padding-bottom: 2rem; max-width: 1240px; }}
 .stMarkdown p, .stMarkdown li {{ font-size: 14px; line-height: 1.6; color: {C['text']}; }}
 .stMarkdown code {{ font-family:'IBM Plex Mono', monospace; font-size:12.5px; color:{C['accent']}; background:{C['code_bg']}; border-radius:3px; padding:1px 4px; }}
 [data-testid="stWidgetLabel"] p {{ font-size: 12px !important; color: {C['muted']} !important; font-weight: 500 !important; }}
