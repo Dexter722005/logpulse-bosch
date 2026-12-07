@@ -1,0 +1,212 @@
+[
+  {
+    "anomaly_id": "anom_bgl_001",
+    "dataset": "bgl",
+    "time_bucket": "2005-06-03 16:15:00",
+    "severity_score": 87.85,
+    "affected_services": [
+      "RAS.APP"
+    ],
+    "reason": "Error rate surged to 60.61% (40/66 logs) on RAS.APP; rolling Z-score=303.03 (>=3.0) and IsolationForest outlier score=0.249 confirm a genuine anomaly rather than a normal traffic spike.",
+    "evidence_logs": [
+      "ciod: Error loading /p/gb2/stella/RAPTOR/65641/raptor: invalid or missing program image, No such file or directory",
+      "ciod: Error loading /p/gb2/stella/RAPTOR/65640/raptor: invalid or missing program image, No such file or directory",
+      "generating core.257"
+    ]
+  },
+  {
+    "anomaly_id": "anom_bgl_002",
+    "dataset": "bgl",
+    "time_bucket": "2005-06-04 00:20:00",
+    "severity_score": 99.01,
+    "affected_services": [
+      "RAS.APP"
+    ],
+    "reason": "Error rate surged to 100.00% (512/512 logs) on RAS.APP; rolling Z-score=500.00 (>=3.0) and IsolationForest outlier score=0.187 confirm a genuine anomaly rather than a normal traffic spike.",
+    "evidence_logs": [
+      "ciod: LOGIN chdir(/p/gb2/draeger/benchmark/dat32k_060205) failed: No such file or directory",
+      "ciod: failed to read message prefix on control stream (CioStream socket to 172.16.96.116:33399",
+      "ciod: failed to read message prefix on control stream (CioStream socket to 172.16.96.116:33569"
+    ]
+  },
+  {
+    "anomaly_id": "anom_bgl_003",
+    "dataset": "bgl",
+    "time_bucket": "2005-06-04 00:25:00",
+    "severity_score": 99.01,
+    "affected_services": [
+      "RAS.APP"
+    ],
+    "reason": "Error rate surged to 100.00% (512/512 logs) on RAS.APP; rolling Z-score=500.00 (>=3.0) and IsolationForest outlier score=0.187 confirm a genuine anomaly rather than a normal traffic spike.",
+    "evidence_logs": [
+      "ciod: LOGIN chdir(/p/gb2/draeger/benchmark/dat32k_060205) failed: No such file or directory",
+      "ciod: failed to read message prefix on control stream (CioStream socket to 172.16.96.116:33930",
+      "ciod: failed to read message prefix on control stream (CioStream socket to 172.16.96.116:34100"
+    ]
+  },
+  {
+    "anomaly_id": "anom_bgl_004",
+    "dataset": "bgl",
+    "time_bucket": "2005-06-04 04:45:00",
+    "severity_score": 99.01,
+    "affected_services": [
+      "RAS.APP"
+    ],
+    "reason": "Error rate surged to 100.00% (512/512 logs) on RAS.APP; rolling Z-score=500.00 (>=3.0) and IsolationForest outlier score=0.187 confirm a genuine anomaly rather than a normal traffic spike.",
+    "evidence_logs": [
+      "ciod: LOGIN chdir(/p/gb2/glosli) failed: No such file or directory",
+      "ciod: failed to read message prefix on control stream (CioStream socket to 172.16.96.116:35793",
+      "ciod: failed to read message prefix on control stream (CioStream socket to 172.16.96.116:35662"
+    ]
+  },
+  {
+    "anomaly_id": "anom_bgl_005",
+    "dataset": "bgl",
+    "time_bucket": "2005-06-04 04:55:00",
+    "severity_score": 99.01,
+    "affected_services": [
+      "RAS.APP"
+    ],
+    "reason": "Error rate surged to 100.00% (512/512 logs) on RAS.APP; rolling Z-score=500.00 (>=3.0) and IsolationForest outlier score=0.187 confirm a genuine anomaly rather than a normal traffic spike.",
+    "evidence_logs": [
+      "ciod: LOGIN chdir(/p/gb2/glosli) failed: No such file or directory",
+      "ciod: failed to read message prefix on control stream (CioStream socket to 172.16.96.116:36833",
+      "ciod: failed to read message prefix on control stream (CioStream socket to 172.16.96.116:36834"
+    ]
+  },
+  {
+    "anomaly_id": "anom_bgl_006",
+    "dataset": "bgl",
+    "time_bucket": "2005-06-04 23:30:00",
+    "severity_score": 88.18,
+    "affected_services": [
+      "RAS.APP"
+    ],
+    "reason": "Error rate surged to 100.00% (64/64 logs) on RAS.APP; rolling Z-score=500.00 (>=3.0) and IsolationForest outlier score=0.175 confirm a genuine anomaly rather than a normal traffic spike.",
+    "evidence_logs": [
+      "ciod: Error loading /home/streitz/src/ddcMD1.1.11/bin/ddcMDbglV: invalid or missing program image, No such file or directory",
+      "ciod: Error loading /home/streitz/src/ddcMD1.1.11/bin/ddcMDbglV: invalid or missing program image, No such file or directory",
+      "ciod: Error loading /home/streitz/src/ddcMD1.1.11/bin/ddcMDbglV: invalid or missing program image, No such file or directory"
+    ]
+  },
+  {
+    "anomaly_id": "anom_bgl_007",
+    "dataset": "bgl",
+    "time_bucket": "2005-06-04 23:50:00",
+    "severity_score": 88.18,
+    "affected_services": [
+      "RAS.APP"
+    ],
+    "reason": "Error rate surged to 100.00% (64/64 logs) on RAS.APP; rolling Z-score=500.00 (>=3.0) and IsolationForest outlier score=0.175 confirm a genuine anomaly rather than a normal traffic spike.",
+    "evidence_logs": [
+      "ciod: Error loading /home/streitz/src/ddcMD1.1.11/bin/ddcMDbglV: invalid or missing program image, No such file or directory",
+      "ciod: Error loading /home/streitz/src/ddcMD1.1.11/bin/ddcMDbglV: invalid or missing program image, No such file or directory",
+      "ciod: Error loading /home/streitz/src/ddcMD1.1.11/bin/ddcMDbglV: invalid or missing program image, No such file or directory"
+    ]
+  },
+  {
+    "anomaly_id": "anom_bgl_008",
+    "dataset": "bgl",
+    "time_bucket": "2005-06-05 00:05:00",
+    "severity_score": 46.19,
+    "affected_services": [
+      "RAS.KERNEL"
+    ],
+    "reason": "Error rate surged to 1.88% (72/3833 logs) on RAS.KERNEL; rolling Z-score=9.39 (>=3.0) and IsolationForest outlier score=0.162 confirm a genuine anomaly rather than a normal traffic spike.",
+    "evidence_logs": [
+      "data TLB error interrupt",
+      "generating core.2682",
+      "generating core.2808"
+    ]
+  },
+  {
+    "anomaly_id": "anom_bgl_009",
+    "dataset": "bgl",
+    "time_bucket": "2005-06-05 00:10:00",
+    "severity_score": 28.27,
+    "affected_services": [
+      "RAS.KERNEL"
+    ],
+    "reason": "Error rate surged to 1.52% (4/263 logs) on RAS.KERNEL; rolling Z-score=7.60 (>=3.0) and IsolationForest outlier score=0.120 confirm a genuine anomaly rather than a normal traffic spike.",
+    "evidence_logs": [
+      "data TLB error interrupt",
+      "generating core.1285",
+      "generating core.1286"
+    ]
+  },
+  {
+    "anomaly_id": "anom_bgl_010",
+    "dataset": "bgl",
+    "time_bucket": "2005-06-05 00:35:00",
+    "severity_score": 46.16,
+    "affected_services": [
+      "RAS.KERNEL"
+    ],
+    "reason": "Error rate surged to 1.86% (76/4096 logs) on RAS.KERNEL; rolling Z-score=9.28 (>=3.0) and IsolationForest outlier score=0.160 confirm a genuine anomaly rather than a normal traffic spike.",
+    "evidence_logs": [
+      "data TLB error interrupt",
+      "generating core.2682",
+      "generating core.2808"
+    ]
+  },
+  {
+    "anomaly_id": "anom_bgl_011",
+    "dataset": "bgl",
+    "time_bucket": "2005-06-05 00:45:00",
+    "severity_score": 42.25,
+    "affected_services": [
+      "RAS.KERNEL"
+    ],
+    "reason": "Error rate surged to 1.32% (54/4097 logs) on RAS.KERNEL; rolling Z-score=6.59 (>=3.0) and IsolationForest outlier score=0.167 confirm a genuine anomaly rather than a normal traffic spike.",
+    "evidence_logs": [
+      "data TLB error interrupt",
+      "instruction address: 0x0000df30",
+      "generating core.332"
+    ]
+  },
+  {
+    "anomaly_id": "anom_bgl_012",
+    "dataset": "bgl",
+    "time_bucket": "2005-06-05 01:15:00",
+    "severity_score": 19.94,
+    "affected_services": [
+      "RAS.KERNEL"
+    ],
+    "reason": "Error rate surged to 0.98% (2/205 logs) on RAS.KERNEL; rolling Z-score=4.88 (>=3.0) and IsolationForest outlier score=0.082 confirm a genuine anomaly rather than a normal traffic spike.",
+    "evidence_logs": [
+      "data TLB error interrupt",
+      "generating core.2682",
+      "generating core.2808"
+    ]
+  },
+  {
+    "anomaly_id": "anom_openstack_001",
+    "dataset": "openstack",
+    "time_bucket": "2017-05-16 03:15:00",
+    "severity_score": 55.92,
+    "affected_services": [
+      "oslo_service.periodic_task"
+    ],
+    "reason": "Error rate surged to 3.32% (23/693 logs) on oslo_service.periodic_task; rolling Z-score=16.59 (>=3.0) and IsolationForest outlier score=0.276 confirm a genuine anomaly rather than a normal traffic spike.",
+    "evidence_logs": [
+      "Error during ComputeManager._run_image_cache_manager_pass",
+      "Traceback (most recent call last):",
+      "File \"/usr/lib/python2.7/dist-packages/oslo_service/periodic_task.py\", line 220, in run_periodic_tasks"
+    ]
+  },
+  {
+    "anomaly_id": "anom_openstack_002",
+    "dataset": "openstack",
+    "time_bucket": "2017-05-16 16:30:00",
+    "severity_score": 55.86,
+    "affected_services": [
+      "oslo_service.periodic_task"
+    ],
+    "reason": "Error rate surged to 3.30% (23/696 logs) on oslo_service.periodic_task; rolling Z-score=16.52 (>=3.0) and IsolationForest outlier score=0.275 confirm a genuine anomaly rather than a normal traffic spike.",
+    "evidence_logs": [
+      "Error during ComputeManager._run_image_cache_manager_pass",
+      "Traceback (most recent call last):",
+      "File \"/usr/lib/python2.7/dist-packages/oslo_service/periodic_task.py\", line 220, in run_periodic_tasks"
+    ]
+  }
+]

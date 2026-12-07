@@ -1,0 +1,26 @@
+{
+  "bgl": {
+    "risk_level": "MEDIUM",
+    "failure_probability": 0.3918,
+    "time_to_failure_minutes": null,
+    "trend_slope": -0.062754,
+    "drivers": [
+      "Trailing EMA error rate is 1.36% (EMA error count 8.8/bucket across last 12 buckets).",
+      "7 of 12 recent 5-min windows recorded errors (peak 76 errors/window).",
+      "Error rate trend is decelerating from earlier peaks (rate slope -0.06275/bucket, count slope -4.04/bucket).",
+      "Errors remain active in the latest window (2 errors observed)."
+    ]
+  },
+  "openstack": {
+    "risk_level": "LOW",
+    "failure_probability": 0.058,
+    "time_to_failure_minutes": null,
+    "trend_slope": 0.000116,
+    "drivers": [
+      "Trailing EMA error rate is 0.10% (EMA error count 0.7/bucket across last 12 buckets).",
+      "1 of 12 recent 5-min windows recorded errors (peak 23 errors/window).",
+      "openstack error trajectory is flat/stable.",
+      "Most recent 5-min window returned to 0 errors, indicating partial recovery."
+    ]
+  }
+}
