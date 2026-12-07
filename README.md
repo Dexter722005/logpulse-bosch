@@ -11,38 +11,35 @@ LogPulse is a collaborative, multi-module predictive incident intelligence platf
 LogPulse is organized into four decoupled layers wired together by strict Pydantic contracts in [`shared/schemas.py`](shared/schemas.py) so all five team members can build in parallel with zero merge conflicts:
 
 ```mermaid
-flowchart TD
-    subgraph L1["1. Data Ingestion & Feature Layer (p1_data — Implemented)"]
-        RAW["Raw LogHub Logs (OpenStack, BGL, HDFS_v1)"] --> INGEST["p1_data/ingest.py (Regex & Token Normalization)"]
-        INGEST --> ULOGS["data/processed/unified_logs.csv (60,432 rows)"]
-        INGEST --> METRICS["data/processed/metrics_5min.csv (126 5-min buckets)"]
+flowchart TB
+    subgraph L1["1. Data Ingestion Layer — p1_data (Implemented)"]
+        direction LR
+        RAW["Raw Logs (OpenStack, BGL)"] --> INGEST["ingest.py (Normalize & 5m Buckets)"]
+        INGEST --> DATA1["unified_logs.csv (60,432 rows)"]
+        INGEST --> DATA2["metrics_5min.csv (126 buckets)"]
     end
 
-    subgraph L2["2. Predictive & Anomaly Layer (p2_anomaly — Implemented)"]
-        METRICS --> DET["p2_anomaly/detector.py (Clean Rolling Z-Score + IsolationForest)"]
-        ULOGS --> DET
-        DET --> ANOM["data/processed/anomalies.json (14 confirmed anomalies)"]
-        METRICS --> PRED["p2_anomaly/predictor.py (numpy.polyfit + EMA Forecasting)"]
-        PRED --> FCAST["data/processed/predictions.json (Risk & TTF)"]
+    subgraph L2["2. Anomaly & Forecasting Layer — p2_anomaly (Implemented)"]
+        direction LR
+        DET["detector.py (Z-Score + IsoForest)"] --> ANOM["anomalies.json (14 windows)"]
+        PRED["predictor.py (Polyfit + EMA)"] --> FCAST["predictions.json (Risk & TTF)"]
     end
 
-    subgraph L3["3. RCA Graph & Multi-Agent Advisor (p3_graph & p4_agents — In Progress)"]
-        ANOM --> RCA["p3_graph/ (Cross-Service RCA Graph — Planned)"]
-        ULOGS --> RCA
-        RCA --> RJSON["data/processed/rca_graph.json"]
-        ANOM --> ADV["p4_agents/ (LangGraph Advisor & Log Q&A — Planned)"]
-        FCAST --> ADV
-        RJSON --> ADV
-        ADV --> AJSON["data/processed/advisor_report.json"]
+    subgraph L3["3. RCA Graph & AI Advisor — p3_graph & p4_agents (Planned)"]
+        direction LR
+        RCA["p3_graph (Service RCA Graph)"] --> RJSON["rca_graph.json"]
+        RJSON --> ADV["p4_agents (LangGraph Advisor)"]
+        ADV --> AJSON["advisor_report.json"]
     end
 
-    subgraph L4["4. Interactive Presentation Layer (p5_ui — In Progress)"]
-        METRICS --> UI["p5_ui/ (Streamlit + Plotly Dashboard — Planned)"]
-        ANOM --> UI
-        FCAST --> UI
-        RJSON --> UI
-        AJSON --> UI
+    subgraph L4["4. Interactive Dashboard — p5_ui (Planned)"]
+        direction LR
+        UI["Streamlit + Plotly UI (Timeline, Risk Gauge, RCA Graph & Log Q&A)"]
     end
+
+    L1 -->|"shared/schemas.py CSV Contracts"| L2
+    L2 -->|"shared/schemas.py JSON Contracts"| L3
+    L3 -->|"RCA & Advisor Payloads"| L4
 ```
 
 ### How the Implemented Intelligence Pipeline Works
