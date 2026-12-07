@@ -23,7 +23,7 @@ except ImportError:  # python-dotenv is optional
     pass
 
 GEMINI_MODEL = os.getenv("LOGPULSE_GEMINI_MODEL", "gemini-2.5-flash")
-GROQ_MODEL = os.getenv("LOGPULSE_GROQ_MODEL", "llama-3.3-70b-versatile")
+GROQ_MODEL = os.getenv("LOGPULSE_GROQ_MODEL", "openai/gpt-oss-120b")
 LLM_TIMEOUT_SEC = float(os.getenv("LOGPULSE_LLM_TIMEOUT", "30"))
 
 
