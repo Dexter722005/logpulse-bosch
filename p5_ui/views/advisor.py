@@ -1,0 +1,53 @@
+"""06 · Advisor: why it is happening and what to do next."""
+
+import streamlit as st
+
+import core as K
+
+C = K.C
+ctx = K.context(st.session_state.get("dataset") or "OpenStack")
+adv_raw = ctx["data"]["advisor"]
+report = adv_raw.get(ctx["ds"]) if isinstance(adv_raw, dict) else None
+live = bool(report)
+if live:
+    why_html = K.esc(report.get("why_happening", ""))
+else:
+    report = K.heuristic_advisor(ctx["ds_label"], ctx["pred"], ctx["rca"], ctx["anoms_all"])
+    why_html = report["why_happening"]  # assembled from escaped parts
+acts = K.normalize_actions(report)
+conf = float(report.get("confidence", 0) or 0)
+
+K.page_head("06", "Why it is happening, and what to do",
+            f'{len(acts)} recommended actions, ranked by priority. Overall confidence <b>{conf * 100:.0f}%</b>, '
+            + ("from the P4 multi-agent advisor." if live else "from a rule-based reading of the graph and forecast."))
+if not live:
+    K.fallback_note("advisor_report.json", "this summary is built from the RCA graph, anomalies and forecast. "
+                                           "It is replaced automatically once the P4 agents land.")
+
+st.markdown(f'<div class="quote" style="margin-top:20px">{K.esc(report.get("summary", ""))}</div>', unsafe_allow_html=True)
+
+left, right = st.columns([1.5, 1], gap="large")
+with left:
+    K.h2("Why")
+    st.markdown(f'<div class="why">{why_html}</div>', unsafe_allow_html=True)
+with right:
+    K.h2("At a glance")
+    K.facts([
+        ("Suspected root cause", ctx["at_risk"], True),
+        ("Risk level", ctx["risk"].title(), False),
+        ("Anomaly windows", str(len(ctx["anoms_all"])), False),
+        ("Advisor confidence", f"{conf * 100:.0f}%", False),
+    ])
+
+K.h2("What to do next")
+prio_c = {"P1": C["red"], "P2": C["amber"], "P3": C["accent"]}
+st.markdown(
+    f'<div style="border-top:1px solid {C["line"]}">' + "".join(
+        f'<div class="act"><div class="i">{i:02d}</div><div class="t">{K.esc(a["action"])}</div>'
+        f'<div><div class="p" style="color:{prio_c.get(str(a["priority"]), C["accent"])}">{K.esc(a["priority"])}</div>'
+        f'<div class="c">{a["confidence"] * 100:.0f}% confidence</div>'
+        f'<div class="bar"><i style="width:{max(0, min(100, a["confidence"] * 100)):.0f}%"></i></div>'
+        f'<div class="c">recovery {K.esc(a["expected_recovery"])}</div></div></div>'
+        for i, a in enumerate(acts, 1)) + "</div>",
+    unsafe_allow_html=True,
+)
