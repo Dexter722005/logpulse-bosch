@@ -160,6 +160,29 @@ def run_custom_upload_pipeline(file_bytes: bytes, filename: str) -> Dict[str, An
     return bundle
 
 
+def sample_incident_log_bytes() -> bytes:
+    """Generate a realistic multi-service sample log with normal bursts + an error cascade."""
+    from datetime import datetime, timedelta
+
+    lines: List[str] = []
+    t0 = datetime(2026, 12, 7, 10, 0, 0)
+    for bucket_idx in range(16):
+        bt = t0 + timedelta(minutes=bucket_idx * 5)
+        vol = 35 if bucket_idx in (4, 5) else 12  # buckets 4-5: normal high-volume traffic surge
+        for j in range(vol):
+            ts = (bt + timedelta(seconds=j * 6)).strftime("%Y-%m-%d %H:%M:%S.000")
+            if bucket_idx >= 11:
+                if j < 5:
+                    lines.append(f"{ts} ERROR auth.gateway: Token validation timeout connecting to db.primary (pool exhausted)")
+                elif j < 8:
+                    lines.append(f"{ts} FATAL order.api: Upstream auth.gateway 503 failure; circuit breaker tripped")
+                else:
+                    lines.append(f"{ts} INFO worker.queue: Retrying failed order batch #{bucket_idx}_{j}")
+            else:
+                lines.append(f"{ts} INFO api.ingress: GET /healthz status=200 latency_ms=14")
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
 def _abs(path: str) -> str:
     return path if os.path.isabs(path) else os.path.join(ROOT, path)
 
@@ -184,16 +207,16 @@ html, body, .stApp, .stMarkdown, button, input, textarea, [data-baseweb] {{
 header[data-testid="stHeader"] {{ background: transparent; }}
 [data-testid="stToolbar"], [data-testid="stAppDeployButton"], [data-testid="stStatusWidget"] {{ display: none !important; }}
 section[data-testid="stSidebar"] {{ background: {C['card']}; border-right: 1px solid {C['line']}; }}
-.block-container {{ padding-top: 0 !important; padding-bottom: 2rem; max-width: 1240px; }}
+.block-container {{ padding-top: 0.75rem !important; padding-bottom: 2rem; max-width: 1240px; }}
 .stMarkdown p, .stMarkdown li {{ font-size: 14px; line-height: 1.6; color: {C['text']}; }}
 .stMarkdown code {{ font-family:'IBM Plex Mono', monospace; font-size:12.5px; color:{C['accent']}; background:{C['code_bg']}; border-radius:3px; padding:1px 4px; }}
 [data-testid="stWidgetLabel"] p {{ font-size: 12px !important; color: {C['muted']} !important; font-weight: 500 !important; }}
 
-/* Masthead: full-bleed ink band holding brand, page links and dataset switch */
+/* Masthead: ink band holding brand, page links and dataset switch (sidebar-safe width) */
 [data-testid="stMain"], .stMain {{ overflow-x: hidden; }}
 .st-key-mast {{
-    background: {C['ink']}; width: 100vw !important; max-width: 100vw !important; position: relative;
-    left: 50%; margin-left: -50vw !important; padding: 16px max(1.5rem, calc(50vw - 620px)) 0 !important;
+    background: {C['ink']}; width: 100% !important; max-width: 100% !important;
+    padding: 16px 24px 0 !important; margin: 0 !important; border-radius: 6px;
     border-bottom: 3px solid {C['accent2']}; box-sizing: border-box;
 }}
 .st-key-mast [data-testid="stPageLink"] a {{ white-space: nowrap; }}

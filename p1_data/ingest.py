@@ -45,6 +45,12 @@ HDFS_LINE_RE = re.compile(
 GENERIC_TS_RE = re.compile(
     r"(\d{4}[-/]\d{2}[-/]\d{2}[T\s]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?)"
 )
+SYSLOG_TS_RE = re.compile(
+    r"^([A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})\s+(\S+)\s+([^:\s\[]+)(?:\[\d+\])?:\s*(.*)$"
+)
+APACHE_TS_RE = re.compile(
+    r"\[(\d{2}/[A-Z][a-z]{2}/\d{4}:\d{2}:\d{2}:\d{2})"
+)
 GENERIC_LEVEL_RE = re.compile(
     r"\b(CRITICAL|FATAL|SEVERE|ERROR|WARNING|WARN|INFO|DEBUG|ALERT|EMERGENCY)\b",
     re.IGNORECASE,
@@ -311,9 +317,36 @@ def process_uploaded_log(
                 )
                 continue
 
+            m_sys = SYSLOG_TS_RE.match(line)
+            if m_sys:
+                ts_raw, _host, service, message = m_sys.groups()
+                parsed_sys = pd.to_datetime(f"2026 {ts_raw}", format="%Y %b %d %H:%M:%S", errors="coerce")
+                ts = parsed_sys.strftime("%Y-%m-%d %H:%M:%S") if pd.notna(parsed_sys) else (base_ts + timedelta(seconds=idx * 5)).strftime("%Y-%m-%d %H:%M:%S")
+                m_lvl = GENERIC_LEVEL_RE.search(message)
+                level = m_lvl.group(1).upper() if m_lvl else "INFO"
+                if level == "WARN":
+                    level = "WARNING"
+                is_err = 1 if (level in ERROR_LEVELS or any(k in message.lower() for k in ("error", "exception", "fail", "timeout", "panic"))) else 0
+                rows.append(
+                    {
+                        "dataset": ds,
+                        "timestamp": ts,
+                        "service": service,
+                        "level": level,
+                        "is_error": is_err,
+                        "label": is_err,
+                        "raw_message": message.strip()[:MAX_MSG_LEN],
+                    }
+                )
+                continue
+
             m_ts = GENERIC_TS_RE.search(line)
+            m_ap = APACHE_TS_RE.search(line) if not m_ts else None
             if m_ts:
                 ts = m_ts.group(1).replace("/", "-").replace("T", " ").replace(",", ".")
+            elif m_ap:
+                parsed_ap = pd.to_datetime(m_ap.group(1), format="%d/%b/%Y:%H:%M:%S", errors="coerce")
+                ts = parsed_ap.strftime("%Y-%m-%d %H:%M:%S") if pd.notna(parsed_ap) else (base_ts + timedelta(seconds=idx * 5)).strftime("%Y-%m-%d %H:%M:%S")
             else:
                 ts = (base_ts + timedelta(seconds=idx * 5)).strftime("%Y-%m-%d %H:%M:%S")
 
@@ -345,19 +378,33 @@ def process_uploaded_log(
         empty_metrics = pd.DataFrame(columns=METRICS_COLUMNS)
         return empty_logs, empty_metrics
 
+    # Ensure every timestamp parses cleanly so no uploaded rows get dropped
+    parsed_dt = pd.to_datetime(logs_df["timestamp"], format="mixed", errors="coerce")
+    if parsed_dt.isna().any():
+        base_ts = datetime(2026, 1, 1, 0, 0, 0)
+        fallback_ts = [(base_ts + timedelta(seconds=i * 5)).strftime("%Y-%m-%d %H:%M:%S") for i in range(len(logs_df))]
+        logs_df["timestamp"] = [
+            dt_val.strftime("%Y-%m-%d %H:%M:%S.%f")[:23] if pd.notna(dt_val) else fb
+            for dt_val, fb in zip(parsed_dt, fallback_ts)
+        ]
+        parsed_dt = pd.to_datetime(logs_df["timestamp"], format="mixed", errors="coerce")
+
     logs_df = logs_df.sort_values(["dataset", "timestamp"]).reset_index(drop=True)
     logs_df.insert(0, "log_id", [f"log_{i:06d}" for i in range(1, len(logs_df) + 1)])
     logs_df = logs_df[UNIFIED_LOG_COLUMNS]
-    metrics_df = build_metrics_5min(logs_df)
+
+    span_minutes = (parsed_dt.max() - parsed_dt.min()).total_seconds() / 60.0 if len(parsed_dt) else 0.0
+    freq = "1min" if 0 < span_minutes < 10.0 else "5min"
+    metrics_df = build_metrics_5min(logs_df, freq=freq)
     return logs_df, metrics_df
 
 
-def build_metrics_5min(df: pd.DataFrame) -> pd.DataFrame:
-    """Aggregate unified logs into 5-minute health metrics per dataset."""
+def build_metrics_5min(df: pd.DataFrame, freq: str = "5min") -> pd.DataFrame:
+    """Aggregate unified logs into rolling health metrics (5min default, 1min for short uploads)."""
     work = df.copy()
     dt = pd.to_datetime(work["timestamp"], format="mixed", errors="coerce")
     work = work.loc[dt.notna()].copy()
-    work["time_bucket"] = dt.loc[dt.notna()].dt.floor("5min").dt.strftime("%Y-%m-%d %H:%M:%S")
+    work["time_bucket"] = dt.loc[dt.notna()].dt.floor(freq).dt.strftime("%Y-%m-%d %H:%M:%S")
 
     grouped = (
         work.groupby(["dataset", "time_bucket"], as_index=False)

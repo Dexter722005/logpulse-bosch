@@ -41,45 +41,91 @@ try:
 except Exception:
     pass
 
-st.set_page_config(page_title="LogPulse", page_icon="◉", layout="wide", initial_sidebar_state="auto")
+st.set_page_config(page_title="LogPulse", page_icon="◉", layout="wide", initial_sidebar_state="expanded")
 
 st.markdown(core.css(), unsafe_allow_html=True)
 
+V = os.path.join(HERE, "views")
+st.session_state.setdefault("uploader_nonce", 0)
+
 with st.sidebar:
-    st.markdown("### LogPulse Controls")
+    st.markdown("### Custom Log Pipeline")
+    st.caption("Upload any `.log`, `.txt`, or `.csv` file to run P1 → P4 live in memory.")
     uploaded_file = st.file_uploader(
         "Upload Custom Log File (.log / .csv)",
         type=["log", "txt", "csv"],
-        key="custom_log_uploader",
+        key=f"custom_log_uploader_{st.session_state['uploader_nonce']}",
     )
     if uploaded_file is not None:
-        sig = (uploaded_file.name, uploaded_file.size)
+        sig = (uploaded_file.name, uploaded_file.size, st.session_state["uploader_nonce"])
         if st.session_state.get("_last_upload_sig") != sig:
-            with st.spinner(f"Parsing & analyzing {uploaded_file.name}…"):
-                core.run_custom_upload_pipeline(uploaded_file.getvalue(), uploaded_file.name)
-                st.session_state["_last_upload_sig"] = sig
-                st.session_state["dataset"] = "Custom Upload"
-                st.session_state["_pipeline_msg"] = f"Processed {uploaded_file.name} as Custom Upload."
-                st.rerun()
-        st.caption(f"Active upload: `{uploaded_file.name}`")
-        if st.button("Clear uploaded dataset", use_container_width=True):
+            try:
+                with st.spinner(f"Parsing & analyzing {uploaded_file.name}…"):
+                    bundle = core.run_custom_upload_pipeline(uploaded_file.getvalue(), uploaded_file.name)
+                if bundle["logs"].empty:
+                    st.error(f"Could not extract any log rows from `{uploaded_file.name}`.")
+                else:
+                    st.session_state["_last_upload_sig"] = sig
+                    st.session_state["dataset"] = "Custom Upload"
+                    st.session_state["ds_w"] = "Custom Upload"
+                    st.session_state["_pipeline_msg"] = (
+                        f"Processed {uploaded_file.name}: {len(bundle['logs']):,} rows across "
+                        f"{len(bundle['metrics'])} windows."
+                    )
+                    st.rerun()
+            except Exception as exc:
+                st.error(f"Failed to process `{uploaded_file.name}`: {exc}")
+
+    if st.button("Load Sample Multi-Service Log", use_container_width=True, key="sb_sample_log"):
+        sample_bytes = core.sample_incident_log_bytes()
+        bundle = core.run_custom_upload_pipeline(sample_bytes, "sample_incident.log")
+        st.session_state["uploader_nonce"] += 1
+        st.session_state["_last_upload_sig"] = ("sample_incident.log", len(sample_bytes), st.session_state["uploader_nonce"])
+        st.session_state["dataset"] = "Custom Upload"
+        st.session_state["ds_w"] = "Custom Upload"
+        st.session_state["_pipeline_msg"] = "Loaded sample_incident.log as Custom Upload."
+        st.rerun()
+
+    custom_bundle = st.session_state.get("custom_pipeline")
+    if custom_bundle:
+        c_logs = custom_bundle["logs"]
+        c_metrics = custom_bundle["metrics"]
+        c_anoms = [
+            a for a in custom_bundle.get("anomalies", [])
+            if str(a.get("status", "Confirmed Anomaly")) != "Normal Traffic Spike (Suppressed)"
+        ]
+        c_supp = [
+            a for a in custom_bundle.get("anomalies", [])
+            if str(a.get("status", "")) == "Normal Traffic Spike (Suppressed)"
+        ]
+        c_pred = (custom_bundle.get("predictions") or {}).get("custom_upload") or {}
+        st.success(
+            f"**Active Upload:** `{custom_bundle['filename']}`\n\n"
+            f"- Rows: **{len(c_logs):,}** · Windows: **{len(c_metrics)}**\n"
+            f"- Errors: **{int(c_logs['is_error'].sum()) if not c_logs.empty else 0:,}**\n"
+            f"- Anomalies: **{len(c_anoms)}** · Suppressed: **{len(c_supp)}**\n"
+            f"- Risk: **{c_pred.get('risk_level', 'LOW')}**"
+        )
+        if st.button("Clear uploaded dataset", use_container_width=True, key="sb_clear_upload"):
             st.session_state.pop("custom_pipeline", None)
             st.session_state.pop("_last_upload_sig", None)
+            st.session_state["uploader_nonce"] += 1
             if st.session_state.get("dataset") == "Custom Upload":
                 st.session_state["dataset"] = "OpenStack"
+                st.session_state["ds_w"] = "OpenStack"
             st.rerun()
 
     st.divider()
+    st.markdown("### Live Incident Simulator")
     if st.button("Simulate Live Incident Stream", use_container_width=True, key="sb_live_replay"):
         st.session_state["_trigger_live_replay"] = True
-        st.switch_page(os.path.join(HERE, "views", "anomalies.py"))
+        st.switch_page(os.path.join(V, "anomalies.py"))
 
 # Keep per-page widget values alive when the user moves between pages.
 for _k in ("min_sev",):
     if _k in st.session_state:
         st.session_state[_k] = st.session_state[_k]
 
-V = os.path.join(HERE, "views")
 PAGES = [
     st.Page(os.path.join(V, "overview.py"), title="Overview", url_path="overview", default=True),
     st.Page(os.path.join(V, "explorer.py"), title="Log explorer", url_path="logs"),
@@ -111,9 +157,12 @@ with st.container(key="mast"):
         ds_options = list(core.available_datasets())
         if st.session_state.get("dataset") not in ds_options:
             st.session_state["dataset"] = ds_options[0]
+        if st.session_state.get("ds_w") not in ds_options:
+            st.session_state["ds_w"] = st.session_state["dataset"]
+        st.session_state.setdefault("ds_w", st.session_state["dataset"])
         r1, r2, r3 = st.columns([1.5, 1.0, 1.0], vertical_alignment="center")
         with r1:
-            st.segmented_control("Dataset", ds_options, default=st.session_state["dataset"], key="ds_w",
+            st.segmented_control("Dataset", ds_options, key="ds_w",
                                  label_visibility="collapsed", on_change=_keep, args=("ds_w", "dataset"))
         with r2:
             st.segmented_control("Theme", list(core.THEMES), default=st.session_state["mode"], key="mode_w",
