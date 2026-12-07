@@ -1,0 +1,12 @@
+pandas
+numpy
+scikit-learn
+pydantic
+networkx
+langgraph
+langchain-core
+langchain-google-genai
+langchain-groq
+streamlit
+plotly
+python-dotenv
