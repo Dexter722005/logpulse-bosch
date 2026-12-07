@@ -242,9 +242,10 @@ def build_rca_graph(
 
     logs_df = pd.read_csv(logs_file)
     abnormal = logs_df.loc[(logs_df["is_error"] == 1) | (logs_df["label"] == 1)].copy()
-    abnormal["t"] = pd.to_datetime(abnormal["timestamp"], format="mixed").astype(
-        "int64"
-    ) / 1e9
+    abnormal["t"] = (
+        pd.to_datetime(abnormal["timestamp"], format="mixed")
+        - pd.Timestamp("1970-01-01")
+    ).dt.total_seconds()
 
     graphs: Dict[str, Dict] = {}
     for dataset_name in sorted(logs_df["dataset"].dropna().unique().tolist()):
