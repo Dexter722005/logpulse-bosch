@@ -206,8 +206,8 @@ html, body, .stApp, .stMarkdown, button, input, textarea, [data-baseweb] {{
 .stApp {{ background: {C['paper']}; color: {C['text']}; }}
 header[data-testid="stHeader"] {{ background: transparent; pointer-events: none; }}
 header[data-testid="stHeader"] * {{ pointer-events: auto; }}
-[data-testid="stToolbar"], [data-testid="stAppDeployButton"], [data-testid="stStatusWidget"] {{ display: none !important; }}
-[data-testid="stExpandSidebarButton"], button[data-testid="baseButton-headerNoPadding"] {{
+[data-testid="stToolbarActions"], [data-testid="stMainMenu"], [data-testid="stAppDeployButton"], [data-testid="stStatusWidget"] {{ display: none !important; }}
+[data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapseButton"] button {{
     background: {C['accent2']} !important; color: #FFFFFF !important; border-radius: 6px !important;
     box-shadow: 0 2px 6px rgba(0,0,0,0.22);
 }}
@@ -236,9 +236,9 @@ section[data-testid="stSidebar"] {{ background: {C['card']}; border-right: 1px s
 .st-key-mast button[aria-checked] p {{ font-size: 13px; }}
 .st-key-mast button[aria-checked="true"] {{ background: #F4F2EC !important; color: #15181C !important; border-color: #F4F2EC !important; }}
 .st-key-mast button[aria-checked="true"] p {{ color: #15181C !important; font-weight: 600; }}
-.st-key-mast button[data-testid^="stBaseButton"] {{ background: {C['accent2']} !important; color: #FFFFFF !important; border: 1px solid {C['accent2']} !important; }}
-.st-key-mast button[data-testid^="stBaseButton"] p {{ color: #FFFFFF !important; font-weight: 600; }}
-.st-key-mast button[data-testid^="stBaseButton"]:hover {{ filter: brightness(1.08); }}
+.st-key-mast .stButton button {{ background: {C['accent2']} !important; color: #FFFFFF !important; border: 1px solid {C['accent2']} !important; }}
+.st-key-mast .stButton button p {{ color: #FFFFFF !important; font-weight: 600; }}
+.st-key-mast .stButton button:hover {{ filter: brightness(1.08); }}
 [data-testid="stPageLink"] a p {{ font-weight: 600; }}
 
 /* Page head */

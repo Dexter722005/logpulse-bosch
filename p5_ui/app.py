@@ -187,7 +187,7 @@ def _keep(widget_key: str, state_key: str) -> None:
 
 
 with st.container(key="mast"):
-    top_l, top_r = st.columns([1.4, 2], vertical_alignment="center")
+    top_l, top_r = st.columns([1.15, 2.35], vertical_alignment="center")
     with top_l:
         st.markdown('<div class="brand">LogPulse<span>Predictive incident intelligence</span></div>',
                     unsafe_allow_html=True)
@@ -198,7 +198,7 @@ with st.container(key="mast"):
         if st.session_state.get("ds_w") not in ds_options:
             st.session_state["ds_w"] = st.session_state["dataset"]
         st.session_state.setdefault("ds_w", st.session_state["dataset"])
-        r1, r2, r3, r4 = st.columns([1.35, 0.9, 1.05, 0.95], vertical_alignment="center")
+        r1, r2, r3, r4 = st.columns([1.6, 0.95, 0.85, 0.85], vertical_alignment="center")
         with r1:
             st.segmented_control("Dataset", ds_options, key="ds_w",
                                  label_visibility="collapsed", on_change=_keep, args=("ds_w", "dataset"))
@@ -206,7 +206,7 @@ with st.container(key="mast"):
             st.segmented_control("Theme", list(core.THEMES), default=st.session_state["mode"], key="mode_w",
                                  label_visibility="collapsed", on_change=_keep, args=("mode_w", "mode"))
         with r3:
-            if st.button("Upload / Paste Logs", width="stretch", key="mast_upload_toggle"):
+            if st.button("Upload logs", width="stretch", key="mast_upload_toggle"):
                 st.session_state["show_upload_drawer"] = not st.session_state.get("show_upload_drawer", False)
         with r4:
             run = st.button("Run pipeline", width="stretch",
