@@ -206,7 +206,7 @@ def run_anomaly_detection(
         ds_logs = logs_df.loc[logs_df["dataset"] == dataset_name]
         seq = 0
 
-        for idx, row in group.iterrows():
+        for idx, row in enumerate(group.to_dict(orient="records")):
             error_count = int(row["error_count"])
             error_rate = float(row["error_rate"])
             total_logs = int(row["total_logs"])
